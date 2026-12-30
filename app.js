@@ -11,6 +11,20 @@
 
   const SATPEL_MAP = Object.fromEntries(META.satpel.map((s) => [s.id, s]));
   const MONTH_MAP = Object.fromEntries(META.months.map((m) => [m.id, m]));
+  const QUARTERS = Array.isArray(META.quarters) && META.quarters.length
+    ? META.quarters
+    : [
+        { id: 1, label: 'Triwulan I (Jan–Mar)', short: 'TW I', months: [1, 2, 3] },
+        { id: 2, label: 'Triwulan II (Apr–Jun)', short: 'TW II', months: [4, 5, 6] },
+        { id: 3, label: 'Triwulan III (Jul–Sep)', short: 'TW III', months: [7, 8, 9] },
+        { id: 4, label: 'Triwulan IV (Okt–Des)', short: 'TW IV', months: [10, 11, 12] },
+      ];
+  const QUARTER_MAP = Object.fromEntries(QUARTERS.map((q) => [q.id, q]));
+
+  function quarterOfMonth(bulan) {
+    const m = Math.min(12, Math.max(1, Number(bulan) || 1));
+    return Math.ceil(m / 3);
+  }
 
   // Application State
   const initialRecords = loadRecordsByYear();
@@ -23,6 +37,7 @@
     tableMode: 'angkatan', // angkatan | pelatihan
     search: '',
     filterSatpel: 'all',
+    filterTriwulan: 'all',
     filterBulan: 'all',
     filterStatus: 'all', // all | lulus_penuh | ada_tidak_lulus
     filterEval: 'all', // all | sudah | belum
@@ -81,6 +96,7 @@
     fieldId: document.getElementById('fieldId'),
     fieldTahun: document.getElementById('fieldTahun'),
     fieldSatpel: document.getElementById('fieldSatpel'),
+    fieldTriwulan: document.getElementById('fieldTriwulan'),
     fieldBulan: document.getElementById('fieldBulan'),
     fieldNama: document.getElementById('fieldNama'),
     fieldAngkatan: document.getElementById('fieldAngkatan'),
@@ -211,6 +227,9 @@
     const parsedYear = Number(r.tahun);
     const validParsed = Number.isInteger(parsedYear) && parsedYear >= 2000 && parsedYear <= 2100;
     const tahun = validParsed ? parsedYear : fallbackYear;
+    const bulan = Math.min(12, Math.max(1, Number(r.bulan) || inferMonth(r.jadwal)));
+    const parsedTw = Number(r.triwulan);
+    const triwulan = parsedTw >= 1 && parsedTw <= 4 ? parsedTw : quarterOfMonth(bulan);
     return {
       id: String(r.id || genId()),
       tahun,
@@ -219,7 +238,8 @@
       namaPelatihan: String(r.namaPelatihan || '').trim(),
       angkatan: String(r.angkatan ?? '').trim(),
       jadwal: String(r.jadwal || '').trim(),
-      bulan: Math.min(12, Math.max(1, Number(r.bulan) || inferMonth(r.jadwal))),
+      bulan,
+      triwulan,
       peserta,
       lulus,
       keterangan: String(r.keterangan || '').trim(),
@@ -475,6 +495,10 @@
     if (['all', 'grouped', 'tidak_lulus'].includes(state.view) && state.filterSatpel !== 'all') {
       rows = rows.filter((r) => r.satpel === state.filterSatpel);
     }
+    if (state.filterTriwulan !== 'all') {
+      const tw = Number(state.filterTriwulan);
+      rows = rows.filter((r) => (r.triwulan || quarterOfMonth(r.bulan)) === tw);
+    }
     if (state.filterBulan !== 'all') {
       const b = Number(state.filterBulan);
       rows = rows.filter((r) => r.bulan === b);
@@ -501,7 +525,9 @@
           r.jadwal.toLowerCase().includes(q) ||
           r.keterangan.toLowerCase().includes(q) ||
           SATPEL_MAP[r.satpel].name.toLowerCase().includes(q) ||
-          MONTH_MAP[r.bulan].name.toLowerCase().includes(q)
+          MONTH_MAP[r.bulan].name.toLowerCase().includes(q) ||
+          QUARTER_MAP[r.triwulan || quarterOfMonth(r.bulan)].short.toLowerCase().includes(q) ||
+          QUARTER_MAP[r.triwulan || quarterOfMonth(r.bulan)].label.toLowerCase().includes(q)
       );
     }
 
@@ -1280,9 +1306,18 @@
               : ''
           }
 
+          <select class="filter-select" id="filterTriwulan">
+            <option value="all" ${state.filterTriwulan === 'all' ? 'selected' : ''}>Semua Triwulan</option>
+            ${QUARTERS.map(
+              (q) =>
+                `<option value="${q.id}" ${String(state.filterTriwulan) === String(q.id) ? 'selected' : ''}>${q.label}</option>`
+            ).join('')}
+          </select>
+
           <select class="filter-select" id="filterBulan">
             <option value="all" ${state.filterBulan === 'all' ? 'selected' : ''}>Semua Bulan</option>
             ${META.months
+              .filter((m) => state.filterTriwulan === 'all' || quarterOfMonth(m.id) === Number(state.filterTriwulan))
               .map(
                 (m) =>
                   `<option value="${m.id}" ${String(state.filterBulan) === String(m.id) ? 'selected' : ''}>${m.name}</option>`
@@ -1344,6 +1379,7 @@
     return (
       state.search.trim() !== '' ||
       state.filterSatpel !== 'all' ||
+      state.filterTriwulan !== 'all' ||
       state.filterBulan !== 'all' ||
       state.filterStatus !== 'all' ||
       state.filterEval !== 'all' ||
@@ -1380,7 +1416,7 @@
               ${showSatpelCol ? `<span class="satpel-chip ${r.satpel === 'pemerintahan_teknis' ? 'pt' : 'sk'}" style="margin-top:4px">${esc(sMeta.shortName)}</span>` : ''}
             </td>
             <td class="center tabular"><strong>${esc(r.angkatan)}</strong></td>
-            <td class="jadwal-cell">${esc(r.jadwal)}</td>
+            <td class="jadwal-cell">${esc(r.jadwal)}<div><span class="tw-chip">${QUARTER_MAP[r.triwulan || quarterOfMonth(r.bulan)].short}</span></div></td>
             <td class="num tabular"><strong>${fmtNum(r.peserta)}</strong></td>
             <td class="num tabular" style="color:var(--success);font-weight:700">${fmtNum(r.lulus)}</td>
             <td class="num tabular" style="color:${tidakLulus > 0 ? 'var(--danger)' : 'var(--text-muted)'};font-weight:${tidakLulus > 0 ? '700' : '500'}">${fmtNum(tidakLulus)}</td>
@@ -1503,7 +1539,7 @@
               <td></td>
               <td>
                 <div style="font-weight:600;color:var(--text-secondary)">Angkatan ${esc(item.angkatan)}</div>
-                <div style="font-size:11.5px;color:var(--text-muted)">${esc(item.jadwal)}</div>
+                <div style="font-size:11.5px;color:var(--text-muted)">${esc(item.jadwal)} <span class="tw-chip" style="margin-left:4px">${QUARTER_MAP[item.triwulan || quarterOfMonth(item.bulan)].short}</span></div>
                 ${item.keterangan ? `<div style="font-size:11.5px;color:${tl > 0 ? 'var(--danger)' : 'var(--text-muted)'};margin-top:2px">Ket: ${esc(item.keterangan)}</div>` : ''}
               </td>
               <td class="center tabular" style="font-size:12px;color:var(--text-muted)">Angk. ${esc(item.angkatan)}</td>
@@ -1587,6 +1623,18 @@
       }
     };
     bindSelect('filterSatpel', 'filterSatpel');
+    const twFilter = document.getElementById('filterTriwulan');
+    if (twFilter) {
+      twFilter.addEventListener('change', (e) => {
+        state.filterTriwulan = e.target.value;
+        if (state.filterTriwulan !== 'all' && state.filterBulan !== 'all') {
+          if (quarterOfMonth(state.filterBulan) !== Number(state.filterTriwulan)) {
+            state.filterBulan = 'all';
+          }
+        }
+        renderDataPage();
+      });
+    }
     bindSelect('filterBulan', 'filterBulan');
     bindSelect('filterStatus', 'filterStatus');
     bindSelect('filterEval', 'filterEval');
@@ -1596,6 +1644,7 @@
       clearBtn.addEventListener('click', () => {
         state.search = '';
         state.filterSatpel = 'all';
+        state.filterTriwulan = 'all';
         state.filterBulan = 'all';
         state.filterStatus = 'all';
         state.filterEval = 'all';
@@ -1716,6 +1765,7 @@
       el.fieldTahun.value = String(rec.tahun);
       el.fieldSatpel.value = rec.satpel;
       el.fieldBulan.value = String(rec.bulan);
+      el.fieldTriwulan.value = String(rec.triwulan || quarterOfMonth(rec.bulan));
       el.fieldNama.value = rec.namaPelatihan;
       el.fieldAngkatan.value = rec.angkatan;
       el.fieldJadwal.value = rec.jadwal;
@@ -1730,7 +1780,14 @@
       el.fieldTahun.value = String(state.activeYear);
       el.fieldSatpel.value =
         state.view === 'sosial_kultural' ? 'sosial_kultural' : 'pemerintahan_teknis';
-      el.fieldBulan.value = String(new Date().getMonth() + 1);
+      const defaultMonth =
+        state.filterBulan !== 'all'
+          ? Number(state.filterBulan)
+          : state.filterTriwulan !== 'all'
+          ? QUARTER_MAP[Number(state.filterTriwulan)].months[0]
+          : new Date().getMonth() + 1;
+      el.fieldBulan.value = String(defaultMonth);
+      el.fieldTriwulan.value = String(quarterOfMonth(defaultMonth));
       el.fieldPeserta.value = 30;
       el.fieldLulus.value = 30;
       el.fieldEvaluasi.checked = false;
@@ -2009,9 +2066,11 @@
           calState.hoverDate = null;
         }
 
-        // Sync directly to input & Bulan dropdown
+        // Sync directly to input, Bulan & Triwulan dropdown
         el.fieldJadwal.value = formatIndonesianSchedule(calState.startDate, calState.endDate || calState.startDate);
-        el.fieldBulan.value = String(calState.startDate.getMonth() + 1);
+        const startMonth = calState.startDate.getMonth() + 1;
+        el.fieldBulan.value = String(startMonth);
+        el.fieldTriwulan.value = String(quarterOfMonth(startMonth));
         if (picked.getMonth() !== calState.viewMonth || picked.getFullYear() !== calState.viewYear) {
           calState.viewMonth = picked.getMonth();
           calState.viewYear = picked.getFullYear();
@@ -2063,6 +2122,7 @@
     const payload = {
       tahun: targetYear,
       satpel: el.fieldSatpel.value,
+      triwulan: Number(el.fieldTriwulan.value) || quarterOfMonth(el.fieldBulan.value),
       bulan: Number(el.fieldBulan.value),
       namaPelatihan: nama,
       angkatan,
@@ -2165,6 +2225,7 @@
           <td style="text-align:center">${esc(r.angkatan)}</td>
           <td>${esc(r.jadwal)}</td>
           <td style="text-align:center">${esc(MONTH_MAP[r.bulan].name)}</td>
+          <td style="text-align:center">${esc(QUARTER_MAP[r.triwulan || quarterOfMonth(r.bulan)].short)}</td>
           <td style="text-align:right">${r.peserta}</td>
           <td style="text-align:right">${r.lulus}</td>
           <td style="text-align:right">${tl}</td>
@@ -2195,6 +2256,7 @@
               <th>ANGKATAN</th>
               <th>JADWAL PELAKSANAAN</th>
               <th>BULAN</th>
+              <th>TRIWULAN</th>
               <th>JUMLAH PESERTA</th>
               <th>PESERTA LULUS</th>
               <th>TIDAK LULUS</th>
@@ -2206,7 +2268,7 @@
           <tbody>${htmlRows}</tbody>
           <tfoot>
             <tr class="total">
-              <td colspan="6">TOTAL (${stats.trainings} Jenis Pelatihan · ${stats.angkatan} Angkatan)</td>
+              <td colspan="7">TOTAL (${stats.trainings} Jenis Pelatihan · ${stats.angkatan} Angkatan)</td>
               <td style="text-align:right">${stats.peserta}</td>
               <td style="text-align:right">${stats.lulus}</td>
               <td style="text-align:right">${stats.tidakLulus}</td>
@@ -2228,7 +2290,7 @@
   function exportCsv() {
     const rows = getExportRows();
     const header = [
-      'no', 'satpel', 'namaPelatihan', 'angkatan', 'jadwal', 'bulan',
+      'no', 'satpel', 'namaPelatihan', 'angkatan', 'jadwal', 'bulan', 'triwulan',
       'peserta', 'lulus', 'tidakLulus', 'persentase', 'keterangan', 'sudahEvaluasi',
     ];
     const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -2243,6 +2305,7 @@
           r.angkatan,
           r.jadwal,
           MONTH_MAP[r.bulan].name,
+          QUARTER_MAP[r.triwulan || quarterOfMonth(r.bulan)].short,
           r.peserta,
           r.lulus,
           tl,
@@ -2389,6 +2452,7 @@
     const iAngk = idx(['angkatan']);
     const iJadwal = idx(['jadwal']);
     const iBulan = idx(['bulan']);
+    const iTw = idx(['triwulan', 'tw', 'kuartal']);
     const iPeserta = idx(['peserta']);
     const iLulus = idx(['lulus']);
     const iKet = idx(['ket']);
@@ -2410,6 +2474,13 @@
         ? 'sosial_kultural'
         : 'pemerintahan_teknis';
       const jadwal = iJadwal >= 0 ? cols[iJadwal] : '';
+      const bulan = iBulan >= 0 ? monthNameToId(cols[iBulan]) : inferMonth(jadwal);
+      const rawTw = iTw >= 0 ? String(cols[iTw] || '').toUpperCase() : '';
+      let triwulan = quarterOfMonth(bulan);
+      if (/IV|4/.test(rawTw)) triwulan = 4;
+      else if (/III|3/.test(rawTw)) triwulan = 3;
+      else if (/II|2/.test(rawTw)) triwulan = 2;
+      else if (/I|1/.test(rawTw)) triwulan = 1;
       records.push(
         normalizeRecord(
           {
@@ -2418,7 +2489,8 @@
             namaPelatihan: nama,
             angkatan: iAngk >= 0 ? cols[iAngk] : '',
             jadwal,
-            bulan: iBulan >= 0 ? monthNameToId(cols[iBulan]) : inferMonth(jadwal),
+            bulan,
+            triwulan,
             peserta: iPeserta >= 0 ? Number(cols[iPeserta]) : 0,
             lulus: iLulus >= 0 ? Number(cols[iLulus]) : 0,
             keterangan: iKet >= 0 ? cols[iKet] : '',
@@ -2583,9 +2655,31 @@
     });
     el.fieldPeserta.addEventListener('input', updateFormPreview);
     el.fieldLulus.addEventListener('input', updateFormPreview);
+    el.fieldTriwulan.addEventListener('change', () => {
+      const tw = Number(el.fieldTriwulan.value);
+      const currentMonth = Number(el.fieldBulan.value);
+      if (quarterOfMonth(currentMonth) !== tw) {
+        const firstMonth = QUARTER_MAP[tw].months[0];
+        el.fieldBulan.value = String(firstMonth);
+        if (calState.open && !calState.startDate) {
+          calState.viewMonth = firstMonth - 1;
+          renderCalendar();
+        }
+      }
+    });
+    el.fieldBulan.addEventListener('change', () => {
+      const m = Number(el.fieldBulan.value);
+      el.fieldTriwulan.value = String(quarterOfMonth(m));
+      if (calState.open && !calState.startDate) {
+        calState.viewMonth = m - 1;
+        renderCalendar();
+      }
+    });
     el.fieldJadwal.addEventListener('change', () => {
       if (!el.fieldId.value && el.fieldJadwal.value.trim()) {
-        el.fieldBulan.value = String(inferMonth(el.fieldJadwal.value));
+        const inferred = inferMonth(el.fieldJadwal.value);
+        el.fieldBulan.value = String(inferred);
+        el.fieldTriwulan.value = String(quarterOfMonth(inferred));
       }
     });
     el.recordForm.addEventListener('submit', handleRecordSubmit);

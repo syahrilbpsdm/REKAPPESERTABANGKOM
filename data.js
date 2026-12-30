@@ -53,6 +53,12 @@ window.BANGKOM_META = {
     { id: 11, name: 'November', short: 'Nov' },
     { id: 12, name: 'Desember', short: 'Des' },
   ],
+  quarters: [
+    { id: 1, label: 'Triwulan I (Jan–Mar)', short: 'TW I', months: [1, 2, 3] },
+    { id: 2, label: 'Triwulan II (Apr–Jun)', short: 'TW II', months: [4, 5, 6] },
+    { id: 3, label: 'Triwulan III (Jul–Sep)', short: 'TW III', months: [7, 8, 9] },
+    { id: 4, label: 'Triwulan IV (Okt–Des)', short: 'TW IV', months: [10, 11, 12] },
+  ],
 };
 
 window.INITIAL_TRAINING_DATA = [
