@@ -1,0 +1,2629 @@
+(() => {
+  'use strict';
+
+  const LEGACY_STORAGE_KEY = 'bangkom_jppc_2026_records_v1';
+  const STORAGE_KEY = 'bangkom_jppc_records_by_year_v2';
+  const YEARS_KEY = 'bangkom_jppc_years_v1';
+  const ACTIVE_YEAR_KEY = 'bangkom_jppc_active_year_v1';
+  const NOTICE_KEY = 'bangkom_jppc_2026_notice_dismissed_v1';
+  const META = window.BANGKOM_META;
+  const DEFAULT_YEARS = Array.isArray(META.years) && META.years.length ? META.years : [2026, 2027];
+
+  const SATPEL_MAP = Object.fromEntries(META.satpel.map((s) => [s.id, s]));
+  const MONTH_MAP = Object.fromEntries(META.months.map((m) => [m.id, m]));
+
+  // Application State
+  const initialRecords = loadRecordsByYear();
+  const initialYears = loadYears(initialRecords);
+  const state = {
+    years: initialYears,
+    recordsByYear: initialRecords,
+    activeYear: loadActiveYear(initialYears),
+    view: 'overview', // overview | all | pemerintahan_teknis | sosial_kultural | grouped | tidak_lulus
+    tableMode: 'angkatan', // angkatan | pelatihan
+    search: '',
+    filterSatpel: 'all',
+    filterBulan: 'all',
+    filterStatus: 'all', // all | lulus_penuh | ada_tidak_lulus
+    filterEval: 'all', // all | sudah | belum
+    sortKey: 'default',
+    sortDir: 'asc',
+    expandedGroups: new Set(),
+    lastDeleted: null,
+    noticeDismissed: localStorage.getItem(NOTICE_KEY) === '1',
+  };
+
+  function getYearRecords(year = state.activeYear) {
+    if (!Array.isArray(state.recordsByYear[year])) {
+      state.recordsByYear[year] = [];
+    }
+    return state.recordsByYear[year];
+  }
+
+  // DOM References
+  const el = {
+    sidebar: document.getElementById('sidebar'),
+    sidebarBackdrop: document.getElementById('sidebarBackdrop'),
+    menuBtn: document.getElementById('menuBtn'),
+    pageTitle: document.getElementById('pageTitle'),
+    pageSubtitle: document.getElementById('pageSubtitle'),
+    printTitle: document.getElementById('printTitle'),
+    printSubtitle: document.getElementById('printSubtitle'),
+    printDate: document.getElementById('printDate'),
+    viewRoot: document.getElementById('viewRoot'),
+    storageStatus: document.getElementById('storageStatus'),
+    tooltip: document.getElementById('chartTooltip'),
+    toastContainer: document.getElementById('toastContainer'),
+    dataMenuDropdown: document.getElementById('dataMenuDropdown'),
+    importFileInput: document.getElementById('importFileInput'),
+    // Nav counts & year UI
+    brandYearSub: document.getElementById('brandYearSub'),
+    sidebarYearSwitcher: document.getElementById('sidebarYearSwitcher'),
+    topbarYearPill: document.getElementById('topbarYearPill'),
+    resetMenuLabel: document.getElementById('resetMenuLabel'),
+    btnDeleteYear: document.getElementById('btnDeleteYear'),
+    deleteYearMenuLabel: document.getElementById('deleteYearMenuLabel'),
+    // Year modal
+    yearModal: document.getElementById('yearModal'),
+    yearForm: document.getElementById('yearForm'),
+    fieldNewYear: document.getElementById('fieldNewYear'),
+    yearFormError: document.getElementById('yearFormError'),
+    navCountAll: document.getElementById('navCountAll'),
+    navCountTrainings: document.getElementById('navCountTrainings'),
+    navCountPT: document.getElementById('navCountPT'),
+    navCountSK: document.getElementById('navCountSK'),
+    navCountFail: document.getElementById('navCountFail'),
+    // Record modal
+    recordModal: document.getElementById('recordModal'),
+    recordModalTitle: document.getElementById('recordModalTitle'),
+    recordForm: document.getElementById('recordForm'),
+    recordFormError: document.getElementById('recordFormError'),
+    fieldId: document.getElementById('fieldId'),
+    fieldTahun: document.getElementById('fieldTahun'),
+    fieldSatpel: document.getElementById('fieldSatpel'),
+    fieldBulan: document.getElementById('fieldBulan'),
+    fieldNama: document.getElementById('fieldNama'),
+    fieldAngkatan: document.getElementById('fieldAngkatan'),
+    fieldJadwal: document.getElementById('fieldJadwal'),
+    fieldPeserta: document.getElementById('fieldPeserta'),
+    fieldLulus: document.getElementById('fieldLulus'),
+    fieldKeterangan: document.getElementById('fieldKeterangan'),
+    fieldEvaluasi: document.getElementById('fieldEvaluasi'),
+    // Calendar picker
+    btnToggleCalendar: document.getElementById('btnToggleCalendar'),
+    scheduleCalendarPanel: document.getElementById('scheduleCalendarPanel'),
+    calStartChip: document.getElementById('calStartChip'),
+    calStartText: document.getElementById('calStartText'),
+    calEndChip: document.getElementById('calEndChip'),
+    calEndText: document.getElementById('calEndText'),
+    calStepHint: document.getElementById('calStepHint'),
+    calPrevMonth: document.getElementById('calPrevMonth'),
+    calNextMonth: document.getElementById('calNextMonth'),
+    calMonthSelect: document.getElementById('calMonthSelect'),
+    calYearSelect: document.getElementById('calYearSelect'),
+    calDaysGrid: document.getElementById('calDaysGrid'),
+    calClearBtn: document.getElementById('calClearBtn'),
+    calTodayBtn: document.getElementById('calTodayBtn'),
+    calDoneBtn: document.getElementById('calDoneBtn'),
+    previewTidakLulus: document.getElementById('previewTidakLulus'),
+    previewPersentase: document.getElementById('previewPersentase'),
+    previewStatus: document.getElementById('previewStatus'),
+    trainingNameList: document.getElementById('trainingNameList'),
+    // Confirm modal
+    confirmModal: document.getElementById('confirmModal'),
+    confirmTitle: document.getElementById('confirmTitle'),
+    confirmMessage: document.getElementById('confirmMessage'),
+    okConfirmModal: document.getElementById('okConfirmModal'),
+  };
+
+  let confirmCallback = null;
+
+  // ==================== HELPERS ====================
+  function loadYears(recordsByYear) {
+    const set = new Set(DEFAULT_YEARS);
+    try {
+      const raw = localStorage.getItem(YEARS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          parsed.forEach((y) => {
+            const n = Number(y);
+            if (Number.isInteger(n) && n >= 2000 && n <= 2100) set.add(n);
+          });
+        }
+      }
+    } catch (e) { /* ignore */ }
+    if (recordsByYear && typeof recordsByYear === 'object') {
+      Object.keys(recordsByYear).forEach((k) => {
+        const n = Number(k);
+        if (Number.isInteger(n) && n >= 2000 && n <= 2100) set.add(n);
+      });
+    }
+    return Array.from(set).sort((a, b) => a - b);
+  }
+
+  function saveYears() {
+    try {
+      localStorage.setItem(YEARS_KEY, JSON.stringify(state.years));
+    } catch (e) { /* ignore */ }
+  }
+
+  function loadActiveYear(availableYears = DEFAULT_YEARS) {
+    try {
+      const saved = Number(localStorage.getItem(ACTIVE_YEAR_KEY));
+      if (availableYears.includes(saved)) return saved;
+    } catch (e) { /* ignore */ }
+    return availableYears.includes(META.defaultYear) ? META.defaultYear : availableYears[0] || 2026;
+  }
+
+  function loadRecordsByYear() {
+    const fallback = {
+      2026: (window.INITIAL_TRAINING_DATA_BY_YEAR?.[2026] || window.INITIAL_TRAINING_DATA || []).map((r) => normalizeRecord(r, 2026)),
+      2027: (window.INITIAL_TRAINING_DATA_BY_YEAR?.[2027] || []).map((r) => normalizeRecord(r, 2027)),
+    };
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          const out = { ...fallback };
+          Object.keys(parsed).forEach((k) => {
+            const yr = Number(k);
+            if (Number.isInteger(yr) && yr >= 2000 && yr <= 2100 && Array.isArray(parsed[k])) {
+              out[yr] = parsed[k].map((r) => normalizeRecord(r, yr));
+            }
+          });
+          return out;
+        }
+      }
+      // Migrasi otomatis dari penyimpanan lama (khusus 2026) bila ada
+      const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
+      if (legacyRaw) {
+        const legacy = JSON.parse(legacyRaw);
+        if (Array.isArray(legacy) && legacy.length > 0) {
+          return {
+            2026: legacy.map((r) => normalizeRecord(r, 2026)),
+            2027: [],
+          };
+        }
+      }
+    } catch (e) {
+      console.warn('Gagal membaca localStorage, memakai data awal.', e);
+    }
+    return fallback;
+  }
+
+  function saveRecords() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state.recordsByYear));
+      const now = new Date();
+      const timeStr = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+      const activeCount = getYearRecords().length;
+      el.storageStatus.textContent = `TA ${state.activeYear} disimpan ${timeStr} (${activeCount} angkatan)`;
+    } catch (e) {
+      el.storageStatus.textContent = 'Gagal menyimpan lokal';
+    }
+  }
+
+  function normalizeRecord(r, fallbackYear = state?.activeYear || 2026) {
+    const peserta = Math.max(0, Number(r.peserta) || 0);
+    const lulus = Math.min(peserta, Math.max(0, Number(r.lulus) || 0));
+    const parsedYear = Number(r.tahun);
+    const validParsed = Number.isInteger(parsedYear) && parsedYear >= 2000 && parsedYear <= 2100;
+    const tahun = validParsed ? parsedYear : fallbackYear;
+    return {
+      id: String(r.id || genId()),
+      tahun,
+      satpel: r.satpel === 'sosial_kultural' ? 'sosial_kultural' : 'pemerintahan_teknis',
+      no: Number(r.no) || 0,
+      namaPelatihan: String(r.namaPelatihan || '').trim(),
+      angkatan: String(r.angkatan ?? '').trim(),
+      jadwal: String(r.jadwal || '').trim(),
+      bulan: Math.min(12, Math.max(1, Number(r.bulan) || inferMonth(r.jadwal))),
+      peserta,
+      lulus,
+      keterangan: String(r.keterangan || '').trim(),
+      sudahEvaluasi: Boolean(r.sudahEvaluasi),
+    };
+  }
+
+  function setActiveYear(year) {
+    const target = Number(year);
+    if (!state.years.includes(target) || target === state.activeYear) return;
+    state.activeYear = target;
+    try {
+      localStorage.setItem(ACTIVE_YEAR_KEY, String(target));
+    } catch (e) { /* ignore */ }
+    state.expandedGroups.clear();
+    state.sortKey = 'default';
+    state.sortDir = 'asc';
+    render();
+    toast(`Beralih ke data Tahun ${target}.`, 'info');
+  }
+
+  function renderYearSwitchers() {
+    el.sidebarYearSwitcher.innerHTML = state.years
+      .map((yr) => {
+        const active = yr === state.activeYear;
+        const cnt = getYearRecords(yr).length;
+        return `<button type="button" class="year-btn ${active ? 'active' : ''}" data-year="${yr}" role="tab" aria-selected="${active}">
+          <span class="year-num">${yr}</span>
+          <span class="year-count">${fmtNum(cnt)} angk.</span>
+        </button>`;
+      })
+      .join('');
+
+    el.topbarYearPill.innerHTML = state.years
+      .map((yr) => {
+        const active = yr === state.activeYear;
+        return `<button type="button" class="topbar-year-btn ${active ? 'active' : ''}" data-year="${yr}">${yr}</button>`;
+      })
+      .join('');
+
+    document.querySelectorAll('.year-btn[data-year], .topbar-year-btn[data-year]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        setActiveYear(btn.dataset.year);
+        el.sidebar.classList.remove('open');
+        el.sidebarBackdrop.classList.remove('open');
+      });
+    });
+
+    // Sync Tahun dropdown inside Add/Edit modal
+    const prevVal = el.fieldTahun.value;
+    el.fieldTahun.innerHTML = state.years
+      .map((yr) => `<option value="${yr}">${yr}</option>`)
+      .join('');
+    el.fieldTahun.value = state.years.includes(Number(prevVal)) ? prevVal : String(state.activeYear);
+
+    // Show/hide delete year menu item for non-2026 years when >1 year exists
+    const canDeleteYear = state.years.length > 1 && state.activeYear !== 2026;
+    el.btnDeleteYear.hidden = !canDeleteYear;
+    if (canDeleteYear) {
+      el.deleteYearMenuLabel.textContent = `Hapus Tahun ${state.activeYear}`;
+    }
+  }
+
+  function openYearModal() {
+    el.yearFormError.classList.remove('visible');
+    el.yearFormError.textContent = '';
+    const maxYear = Math.max(...state.years, 2026);
+    el.fieldNewYear.value = String(maxYear + 1);
+    el.yearModal.classList.add('open');
+    setTimeout(() => {
+      el.fieldNewYear.focus();
+      el.fieldNewYear.select();
+    }, 80);
+  }
+
+  function closeYearModal() {
+    el.yearModal.classList.remove('open');
+  }
+
+  function handleYearSubmit(e) {
+    e.preventDefault();
+    const yr = Number(el.fieldNewYear.value);
+    if (!Number.isInteger(yr) || yr < 2000 || yr > 2100) {
+      el.yearFormError.textContent = 'Masukkan tahun yang valid (antara 2000 sampai 2100).';
+      el.yearFormError.classList.add('visible');
+      return;
+    }
+    if (state.years.includes(yr)) {
+      el.yearFormError.textContent = `Tahun ${yr} sudah ada. Silakan pilih di menu Tahun Anggaran atau masukkan tahun lain.`;
+      el.yearFormError.classList.add('visible');
+      return;
+    }
+
+    state.years.push(yr);
+    state.years.sort((a, b) => a - b);
+    state.recordsByYear[yr] = [];
+    state.activeYear = yr;
+    saveYears();
+    saveRecords();
+    try { localStorage.setItem(ACTIVE_YEAR_KEY, String(yr)); } catch (err) { /* ignore */ }
+    populateCalendarSelects();
+    closeYearModal();
+    render();
+    toast(`Tahun ${yr} berhasil ditambahkan dan siap diisi!`, 'success');
+  }
+
+  function promptDeleteActiveYear() {
+    const yr = state.activeYear;
+    if (yr === 2026 || state.years.length <= 1) return;
+    const count = getYearRecords(yr).length;
+    openConfirm(
+      `Hapus Tahun ${yr}?`,
+      count > 0
+        ? `Tahun ${yr} memiliki ${fmtNum(count)} data angkatan. Menghapus tahun ini akan menghapus seluruh data Tahun ${yr}. Tahun lain tidak berubah.`
+        : `Hapus menu Tahun ${yr} yang masih kosong?`,
+      () => {
+        state.years = state.years.filter((y) => y !== yr);
+        delete state.recordsByYear[yr];
+        state.activeYear = state.years[state.years.length - 1];
+        saveYears();
+        saveRecords();
+        try { localStorage.setItem(ACTIVE_YEAR_KEY, String(state.activeYear)); } catch (err) { /* ignore */ }
+        render();
+        toast(`Tahun ${yr} telah dihapus.`, 'danger');
+      }
+    );
+  }
+
+  function genId() {
+    return 'rec-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
+  }
+
+  function inferMonth(jadwal) {
+    const s = String(jadwal || '').toLowerCase();
+    const map = [
+      ['jan', 1], ['feb', 2], ['mar', 3], ['apr', 4], ['mei', 5], ['may', 5],
+      ['jun', 6], ['jul', 7], ['agu', 8], ['ags', 8], ['aug', 8], ['sep', 9],
+      ['okt', 10], ['oct', 10], ['nov', 11], ['des', 12], ['dec', 12],
+    ];
+    for (const [k, v] of map) {
+      if (s.includes(k)) return v;
+    }
+    return 1;
+  }
+
+  function esc(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function fmtNum(n) {
+    return new Intl.NumberFormat('id-ID').format(Math.round(n || 0));
+  }
+
+  function fmtPct(lulus, peserta, digits = 2) {
+    if (!peserta) return '0%';
+    const val = (lulus / peserta) * 100;
+    if (Math.abs(val - 100) < 1e-9) return '100%';
+    if (Math.abs(val - Math.round(val)) < 1e-9) return `${Math.round(val)}%`;
+    return `${val.toFixed(digits).replace('.', ',')}%`;
+  }
+
+  function pctValue(lulus, peserta) {
+    return peserta > 0 ? (lulus / peserta) * 100 : 0;
+  }
+
+  function pctColor(pct) {
+    if (pct >= 99.99) return 'var(--success)';
+    if (pct >= 95) return 'var(--warning)';
+    return 'var(--danger)';
+  }
+
+  function pctBadgeClass(pct) {
+    if (pct >= 99.99) return 'ok';
+    if (pct >= 95) return 'warn';
+    return 'fail';
+  }
+
+  function computeStats(rows) {
+    const uniqueTrainings = new Set(rows.map((r) => `${r.satpel}::${r.namaPelatihan.toLowerCase()}`)).size;
+    let peserta = 0;
+    let lulus = 0;
+    let evaluasi = 0;
+    let adaTidakLulus = 0;
+    for (const r of rows) {
+      peserta += r.peserta;
+      lulus += r.lulus;
+      if (r.sudahEvaluasi) evaluasi++;
+      if (r.peserta - r.lulus > 0) adaTidakLulus++;
+    }
+    const tidakLulus = peserta - lulus;
+    const pct = pctValue(lulus, peserta);
+    return {
+      trainings: uniqueTrainings,
+      angkatan: rows.length,
+      peserta,
+      lulus,
+      tidakLulus,
+      pct,
+      evaluasi,
+      adaTidakLulus,
+    };
+  }
+
+  function groupByTraining(rows) {
+    const map = new Map();
+    for (const r of rows) {
+      const key = `${r.satpel}::${r.namaPelatihan.toLowerCase()}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          satpel: r.satpel,
+          namaPelatihan: r.namaPelatihan,
+          items: [],
+          peserta: 0,
+          lulus: 0,
+          evaluasiCount: 0,
+        });
+      }
+      const g = map.get(key);
+      g.items.push(r);
+      g.peserta += r.peserta;
+      g.lulus += r.lulus;
+      if (r.sudahEvaluasi) g.evaluasiCount++;
+    }
+    const arr = Array.from(map.values()).map((g) => ({
+      ...g,
+      angkatanCount: g.items.length,
+      tidakLulus: g.peserta - g.lulus,
+      pct: pctValue(g.lulus, g.peserta),
+      firstMonth: Math.min(...g.items.map((x) => x.bulan)),
+    }));
+    return arr;
+  }
+
+  function getFilteredRecords() {
+    let rows = getYearRecords().slice();
+
+    // View-level scope
+    if (state.view === 'pemerintahan_teknis') {
+      rows = rows.filter((r) => r.satpel === 'pemerintahan_teknis');
+    } else if (state.view === 'sosial_kultural') {
+      rows = rows.filter((r) => r.satpel === 'sosial_kultural');
+    } else if (state.view === 'tidak_lulus') {
+      rows = rows.filter((r) => r.peserta - r.lulus > 0);
+    }
+
+    // Toolbar filters
+    if (['all', 'grouped', 'tidak_lulus'].includes(state.view) && state.filterSatpel !== 'all') {
+      rows = rows.filter((r) => r.satpel === state.filterSatpel);
+    }
+    if (state.filterBulan !== 'all') {
+      const b = Number(state.filterBulan);
+      rows = rows.filter((r) => r.bulan === b);
+    }
+    if (state.view !== 'tidak_lulus') {
+      if (state.filterStatus === 'lulus_penuh') {
+        rows = rows.filter((r) => r.peserta - r.lulus === 0);
+      } else if (state.filterStatus === 'ada_tidak_lulus') {
+        rows = rows.filter((r) => r.peserta - r.lulus > 0);
+      }
+    }
+    if (state.filterEval === 'sudah') {
+      rows = rows.filter((r) => r.sudahEvaluasi);
+    } else if (state.filterEval === 'belum') {
+      rows = rows.filter((r) => !r.sudahEvaluasi);
+    }
+
+    const q = state.search.trim().toLowerCase();
+    if (q) {
+      rows = rows.filter(
+        (r) =>
+          r.namaPelatihan.toLowerCase().includes(q) ||
+          r.angkatan.toLowerCase().includes(q) ||
+          r.jadwal.toLowerCase().includes(q) ||
+          r.keterangan.toLowerCase().includes(q) ||
+          SATPEL_MAP[r.satpel].name.toLowerCase().includes(q) ||
+          MONTH_MAP[r.bulan].name.toLowerCase().includes(q)
+      );
+    }
+
+    // Sort
+    if (state.sortKey !== 'default') {
+      const dir = state.sortDir === 'desc' ? -1 : 1;
+      rows.sort((a, b) => {
+        let va, vb;
+        switch (state.sortKey) {
+          case 'nama':
+            return a.namaPelatihan.localeCompare(b.namaPelatihan, 'id') * dir;
+          case 'angkatan':
+            return ((parseFloat(a.angkatan) || 0) - (parseFloat(b.angkatan) || 0)) * dir;
+          case 'bulan':
+            return (a.bulan - b.bulan) * dir;
+          case 'peserta':
+            return (a.peserta - b.peserta) * dir;
+          case 'lulus':
+            return (a.lulus - b.lulus) * dir;
+          case 'tidakLulus':
+            return ((a.peserta - a.lulus) - (b.peserta - b.lulus)) * dir;
+          case 'pct':
+            return (pctValue(a.lulus, a.peserta) - pctValue(b.lulus, b.peserta)) * dir;
+          case 'satpel':
+            return a.satpel.localeCompare(b.satpel) * dir;
+          default:
+            return 0;
+        }
+      });
+    } else if (state.view === 'tidak_lulus') {
+      rows.sort((a, b) => (b.peserta - b.lulus) - (a.peserta - a.lulus) || pctValue(a.lulus, a.peserta) - pctValue(b.lulus, b.peserta));
+    }
+
+    return rows;
+  }
+
+  function updateNavCounts() {
+    const activeRows = getYearRecords();
+    const pt = activeRows.filter((r) => r.satpel === 'pemerintahan_teknis');
+    const sk = activeRows.filter((r) => r.satpel === 'sosial_kultural');
+    const allStats = computeStats(activeRows);
+    el.brandYearSub.textContent = `Rekap Pelatihan ASN ${state.activeYear}`;
+    el.resetMenuLabel.textContent =
+      state.activeYear === 2026
+        ? 'Reset Data Tahun 2026 (Excel)'
+        : `Kosongkan Data Tahun ${state.activeYear}`;
+    el.navCountAll.textContent = fmtNum(activeRows.length);
+    el.navCountTrainings.textContent = fmtNum(allStats.trainings);
+    el.navCountPT.textContent = fmtNum(pt.length);
+    el.navCountSK.textContent = fmtNum(sk.length);
+    el.navCountFail.textContent = fmtNum(allStats.tidakLulus);
+    renderYearSwitchers();
+  }
+
+  function updateHeader() {
+    const y = state.activeYear;
+    const headers = {
+      overview: {
+        title: `Ringkasan & Grafik (${y})`,
+        sub: `Perbandingan 2 Satuan Pelaksana & Statistik Kelulusan ASN Tahun ${y}`,
+        printT: `REKAPITULASI PESERTA PELATIHAN PENGEMBANGAN KOMPETENSI ASN ${y}`,
+        printS: 'Gabungan Satpel Pemerintahan & Teknis serta Sosial Kultural',
+      },
+      all: {
+        title: `Semua Data — Tahun ${y}`,
+        sub: `Data lengkap seluruh angkatan dari 2 Satpel Tahun ${y}`,
+        printT: `REKAP KESELURUHAN DATA PESERTA PELATIHAN ASN TAHUN ${y}`,
+        printS: 'Satpel Pemerintahan dan Teknis & Satpel Sosial Kultural',
+      },
+      grouped: {
+        title: `Rekap per Jenis Pelatihan (${y})`,
+        sub: 'Ringkasan terkelompok per nama pelatihan (klik baris untuk membuka rincian angkatan)',
+        printT: `REKAP DATA PESERTA PER JENIS PELATIHAN TAHUN ${y}`,
+        printS: 'Gabungan 2 Satuan Pelaksana',
+      },
+      pemerintahan_teknis: {
+        title: `Pemerintahan & Teknis (${y})`,
+        sub: `Satuan Pelaksana Pengembangan Kompetensi Pemerintahan dan Teknis · TA ${y}`,
+        printT: `REKAP DATA PESERTA PELATIHAN PEMERINTAHAN DAN TEKNIS TAHUN ${y}`,
+        printS: 'Satuan Pelaksana Pemerintahan dan Teknis',
+      },
+      sosial_kultural: {
+        title: `Sosial Kultural (${y})`,
+        sub: `Satuan Pelaksana Pengembangan Kompetensi Sosial Kultural · TA ${y}`,
+        printT: `REKAP DATA PESERTA PELATIHAN SOSIAL KULTURAL TAHUN ${y}`,
+        printS: 'Satuan Pelaksana Sosial Kultural',
+      },
+      tidak_lulus: {
+        title: `Peserta Tidak Lulus (${y})`,
+        sub: `Daftar angkatan Tahun ${y} yang memiliki peserta tidak lulus beserta alasan/keterangan`,
+        printT: `LAPORAN KETIDAKLULUSAN PESERTA PELATIHAN ASN TAHUN ${y}`,
+        printS: 'Daftar Angkatan dengan Peserta Tidak Lulus / Mengundurkan Diri',
+      },
+    };
+    const h = headers[state.view] || headers.overview;
+    el.pageTitle.textContent = h.title;
+    el.pageSubtitle.textContent = h.sub;
+    el.printTitle.textContent = h.printT;
+    el.printSubtitle.textContent = h.printS;
+    el.printDate.textContent = `Dicetak pada ${new Date().toLocaleDateString('id-ID', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    })}`;
+
+    document.querySelectorAll('.nav-item[data-view]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.view === state.view);
+    });
+  }
+
+  // ==================== TOOLTIP ====================
+  function showTooltip(evt, html) {
+    el.tooltip.innerHTML = html;
+    el.tooltip.classList.add('visible');
+    moveTooltip(evt);
+  }
+
+  function moveTooltip(evt) {
+    const pad = 14;
+    let x = evt.clientX + pad;
+    let y = evt.clientY + pad;
+    const rect = el.tooltip.getBoundingClientRect();
+    if (x + rect.width > window.innerWidth - 10) x = evt.clientX - rect.width - pad;
+    if (y + rect.height > window.innerHeight - 10) y = evt.clientY - rect.height - pad;
+    el.tooltip.style.left = `${x}px`;
+    el.tooltip.style.top = `${y}px`;
+  }
+
+  function hideTooltip() {
+    el.tooltip.classList.remove('visible');
+  }
+
+  function toast(message, type = 'info', undoAction = null) {
+    const div = document.createElement('div');
+    div.className = `toast ${type}`;
+    const span = document.createElement('span');
+    span.textContent = message;
+    div.appendChild(span);
+    if (undoAction) {
+      const btn = document.createElement('button');
+      btn.textContent = 'Urungkan';
+      btn.addEventListener('click', () => {
+        undoAction();
+        div.remove();
+      });
+      div.appendChild(btn);
+    }
+    el.toastContainer.appendChild(div);
+    setTimeout(() => {
+      div.style.opacity = '0';
+      div.style.transform = 'translateY(8px)';
+      div.style.transition = 'all 0.2s ease';
+      setTimeout(() => div.remove(), 220);
+    }, undoAction ? 6000 : 3200);
+  }
+
+  // ==================== RENDERERS ====================
+  function render() {
+    updateNavCounts();
+    updateHeader();
+    refreshTrainingDatalist();
+
+    if (state.view === 'overview') {
+      renderOverview();
+    } else if (state.view === 'grouped') {
+      state.tableMode = 'pelatihan';
+      renderDataPage();
+    } else {
+      renderDataPage();
+    }
+  }
+
+  function renderKpiStrip(stats, showSatpelSub = false) {
+    const activeRows = getYearRecords();
+    const ptStats = computeStats(activeRows.filter((r) => r.satpel === 'pemerintahan_teknis'));
+    const skStats = computeStats(activeRows.filter((r) => r.satpel === 'sosial_kultural'));
+    const subPeserta = showSatpelSub
+      ? `Pem & Teknis: ${fmtNum(ptStats.peserta)} · Soskul: ${fmtNum(skStats.peserta)}`
+      : `${fmtNum(stats.evaluasi)}/${fmtNum(stats.angkatan)} angkatan sudah evaluasi`;
+    const failPct = stats.peserta > 0 ? ((stats.tidakLulus / stats.peserta) * 100).toFixed(2).replace('.', ',') + '%' : '0%';
+    return `
+      <section class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <span class="kpi-label">Jenis Pelatihan</span>
+            <div class="kpi-icon navy">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+            </div>
+          </div>
+          <div class="kpi-value tabular">${fmtNum(stats.trainings)}</div>
+          <div class="kpi-foot">${fmtNum(stats.angkatan)} total angkatan</div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <span class="kpi-label">Total Peserta</span>
+            <div class="kpi-icon blue">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            </div>
+          </div>
+          <div class="kpi-value tabular">${fmtNum(stats.peserta)}</div>
+          <div class="kpi-foot">${subPeserta}</div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <span class="kpi-label">Peserta Lulus</span>
+            <div class="kpi-icon green">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+            </div>
+          </div>
+          <div class="kpi-value green tabular">${fmtNum(stats.lulus)}</div>
+          <div class="kpi-foot">dari ${fmtNum(stats.peserta)} peserta</div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <span class="kpi-label">Tidak Lulus</span>
+            <div class="kpi-icon red">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+            </div>
+          </div>
+          <div class="kpi-value red tabular">${fmtNum(stats.tidakLulus)}</div>
+          <div class="kpi-foot">${failPct} · pada ${fmtNum(stats.adaTidakLulus)} angkatan</div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <span class="kpi-label">Persentase Kelulusan</span>
+            <div class="kpi-icon teal">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="19" y1="5" x2="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>
+            </div>
+          </div>
+          <div class="kpi-value tabular" style="color:${pctColor(stats.pct)}">${fmtPct(stats.lulus, stats.peserta, 2)}</div>
+          <div class="kpi-progress"><div style="width:${Math.min(100, stats.pct).toFixed(2)}%;background:${pctColor(stats.pct)}"></div></div>
+        </div>
+      </section>
+    `;
+  }
+
+  function renderOverview() {
+    const y = state.activeYear;
+    const activeRows = getYearRecords();
+    const allStats = computeStats(activeRows);
+    const ptRows = activeRows.filter((r) => r.satpel === 'pemerintahan_teknis');
+    const skRows = activeRows.filter((r) => r.satpel === 'sosial_kultural');
+    const ptStats = computeStats(ptRows);
+    const skStats = computeStats(skRows);
+
+    if (activeRows.length === 0) {
+      const otherYear = state.years.find((yr) => yr !== y && getYearRecords(yr).length > 0) || state.years.find((yr) => yr !== y);
+      const otherCount = otherYear ? getYearRecords(otherYear).length : 0;
+      el.viewRoot.innerHTML = `
+        ${renderKpiStrip(allStats, true)}
+        <section class="year-empty-card">
+          <div class="year-empty-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="12" y1="14" x2="12" y2="18"/><line x1="10" y1="16" x2="14" y2="16"/></svg>
+          </div>
+          <h2>Ruang Data Tahun ${y} Siap Digunakan</h2>
+          <p>Belum ada data pelatihan untuk Tahun Anggaran <strong>${y}</strong>. Tambahkan data angkatan pertama untuk Satpel <strong>Pemerintahan &amp; Teknis</strong> atau <strong>Sosial Kultural</strong>, atau import dari file CSV / JSON. ${otherCount > 0 ? `Data Tahun ${otherYear} (${fmtNum(otherCount)} angkatan) tetap tersimpan terpisah.` : ''}</p>
+          <div class="year-empty-actions">
+            <button type="button" class="btn btn-primary" id="emptyAddBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <span>Tambah Data Tahun ${y}</span>
+            </button>
+            <button type="button" class="btn" id="emptyImportBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <span>Import CSV / JSON</span>
+            </button>
+            ${otherCount > 0 ? `<button type="button" class="btn" id="emptyBackBtn">Lihat Data Tahun ${otherYear}</button>` : ''}
+          </div>
+        </section>
+
+        <section class="satpel-banner-grid">
+          <div class="satpel-card pt" data-goto="pemerintahan_teknis">
+            <div class="satpel-card-head">
+              <div>
+                <span class="satpel-pill pt">Satpel 1 · TA ${y}</span>
+                <h3>Pemerintahan dan Teknis</h3>
+                <div class="satpel-sub">Belum ada angkatan ditambahkan</div>
+              </div>
+              <div class="satpel-rate"><div class="big tabular">0%</div><small>Kelulusan</small></div>
+            </div>
+            <div class="satpel-metrics">
+              <div class="satpel-metric"><span>Peserta</span><strong class="tabular">0</strong></div>
+              <div class="satpel-metric"><span>Lulus</span><strong class="ok tabular">0</strong></div>
+              <div class="satpel-metric"><span>Tidak Lulus</span><strong class="fail tabular">0</strong></div>
+              <div class="satpel-metric"><span>Angkatan</span><strong class="tabular">0</strong></div>
+            </div>
+          </div>
+          <div class="satpel-card sk" data-goto="sosial_kultural">
+            <div class="satpel-card-head">
+              <div>
+                <span class="satpel-pill sk">Satpel 2 · TA ${y}</span>
+                <h3>Sosial Kultural</h3>
+                <div class="satpel-sub">Belum ada angkatan ditambahkan</div>
+              </div>
+              <div class="satpel-rate"><div class="big tabular">0%</div><small>Kelulusan</small></div>
+            </div>
+            <div class="satpel-metrics">
+              <div class="satpel-metric"><span>Peserta</span><strong class="tabular">0</strong></div>
+              <div class="satpel-metric"><span>Lulus</span><strong class="ok tabular">0</strong></div>
+              <div class="satpel-metric"><span>Tidak Lulus</span><strong class="fail tabular">0</strong></div>
+              <div class="satpel-metric"><span>Angkatan</span><strong class="tabular">0</strong></div>
+            </div>
+          </div>
+        </section>
+      `;
+
+      document.getElementById('emptyAddBtn')?.addEventListener('click', () => openRecordModal(null));
+      document.getElementById('emptyImportBtn')?.addEventListener('click', () => el.importFileInput.click());
+      document.getElementById('emptyBackBtn')?.addEventListener('click', () => setActiveYear(otherYear));
+      el.viewRoot.querySelectorAll('.satpel-card[data-goto]').forEach((card) => {
+        card.addEventListener('click', () => {
+          state.view = card.dataset.goto;
+          state.tableMode = 'angkatan';
+          state.filterSatpel = 'all';
+          render();
+        });
+      });
+      return;
+    }
+
+    // Monthly data
+    const monthly = META.months.map((m) => {
+      const mPT = ptRows.filter((r) => r.bulan === m.id);
+      const mSK = skRows.filter((r) => r.bulan === m.id);
+      const sPT = computeStats(mPT);
+      const sSK = computeStats(mSK);
+      return {
+        month: m,
+        pt: sPT.peserta,
+        sk: sSK.peserta,
+        total: sPT.peserta + sSK.peserta,
+        lulus: sPT.lulus + sSK.lulus,
+        tidakLulus: sPT.tidakLulus + sSK.tidakLulus,
+        angkatan: sPT.angkatan + sSK.angkatan,
+      };
+    });
+
+    // Top trainings with failures
+    const failGroups = groupByTraining(activeRows)
+      .filter((g) => g.tidakLulus > 0)
+      .sort((a, b) => b.tidakLulus - a.tidakLulus || a.pct - b.pct)
+      .slice(0, 7);
+
+    const noticeHtml =
+      state.noticeDismissed || y !== 2026
+        ? ''
+        : `
+        <div class="notice-banner no-print">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+          <div>
+            <strong>Data Awal Dimuat dari Excel (${esc(META.snapshotLabel)}).</strong>
+            Semua persentase kelulusan dan total angkatan dihitung otomatis — termasuk koreksi rumus jumlah angkatan Pemerintahan &amp; Teknis menjadi <strong>47 angkatan</strong> (sebelumnya 46 di Excel karena baris 53 terlewat). Anda dapat menambah, mengubah, atau menghapus data langsung di sini.
+          </div>
+          <button id="dismissNotice" title="Tutup info">✕</button>
+        </div>
+      `;
+
+    el.viewRoot.innerHTML = `
+      ${noticeHtml}
+      ${renderKpiStrip(allStats, true)}
+
+      <section class="satpel-banner-grid">
+        <div class="satpel-card pt" data-goto="pemerintahan_teknis">
+          <div class="satpel-card-head">
+            <div>
+              <span class="satpel-pill pt">Satpel 1</span>
+              <h3>Pemerintahan dan Teknis</h3>
+              <div class="satpel-sub">${fmtNum(ptStats.trainings)} jenis pelatihan · ${fmtNum(ptStats.angkatan)} angkatan</div>
+            </div>
+            <div class="satpel-rate">
+              <div class="big tabular" style="color:${pctColor(ptStats.pct)}">${fmtPct(ptStats.lulus, ptStats.peserta, 2)}</div>
+              <small>Kelulusan</small>
+            </div>
+          </div>
+          <div class="satpel-metrics">
+            <div class="satpel-metric"><span>Peserta</span><strong class="tabular">${fmtNum(ptStats.peserta)}</strong></div>
+            <div class="satpel-metric"><span>Lulus</span><strong class="ok tabular">${fmtNum(ptStats.lulus)}</strong></div>
+            <div class="satpel-metric"><span>Tidak Lulus</span><strong class="fail tabular">${fmtNum(ptStats.tidakLulus)}</strong></div>
+            <div class="satpel-metric"><span>Angkatan</span><strong class="tabular">${fmtNum(ptStats.angkatan)}</strong></div>
+          </div>
+          <div class="satpel-bar-track"><div class="satpel-bar-fill" style="width:${ptStats.pct.toFixed(2)}%;background:var(--satpel-pt)"></div></div>
+        </div>
+
+        <div class="satpel-card sk" data-goto="sosial_kultural">
+          <div class="satpel-card-head">
+            <div>
+              <span class="satpel-pill sk">Satpel 2</span>
+              <h3>Sosial Kultural</h3>
+              <div class="satpel-sub">${fmtNum(skStats.trainings)} jenis pelatihan · ${fmtNum(skStats.angkatan)} angkatan</div>
+            </div>
+            <div class="satpel-rate">
+              <div class="big tabular" style="color:${pctColor(skStats.pct)}">${fmtPct(skStats.lulus, skStats.peserta, 2)}</div>
+              <small>Kelulusan</small>
+            </div>
+          </div>
+          <div class="satpel-metrics">
+            <div class="satpel-metric"><span>Peserta</span><strong class="tabular">${fmtNum(skStats.peserta)}</strong></div>
+            <div class="satpel-metric"><span>Lulus</span><strong class="ok tabular">${fmtNum(skStats.lulus)}</strong></div>
+            <div class="satpel-metric"><span>Tidak Lulus</span><strong class="fail tabular">${fmtNum(skStats.tidakLulus)}</strong></div>
+            <div class="satpel-metric"><span>Angkatan</span><strong class="tabular">${fmtNum(skStats.angkatan)}</strong></div>
+          </div>
+          <div class="satpel-bar-track"><div class="satpel-bar-fill" style="width:${skStats.pct.toFixed(2)}%;background:var(--satpel-sk)"></div></div>
+        </div>
+      </section>
+
+      <section class="charts-grid-top">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Distribusi Peserta per Bulan (${y})</h2>
+              <p>Jumlah peserta gabungan per bulan berdasarkan bulan mulai pelaksanaan</p>
+            </div>
+            <div class="chart-legend">
+              <span class="legend-item"><span class="legend-swatch" style="background:var(--satpel-pt)"></span>Pem. &amp; Teknis</span>
+              <span class="legend-item"><span class="legend-swatch" style="background:var(--satpel-sk)"></span>Sosial Kultural</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="chart-wrap" id="monthlyChartBox"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Komposisi Kelulusan Keseluruhan</h2>
+              <p>Proporsi peserta lulus dibanding tidak lulus</p>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="donut-layout" id="donutChartBox"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="charts-grid-bottom">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Perbandingan Antar Satpel</h2>
+              <p>Perbandingan peserta, lulus, dan tidak lulus pada kedua bagian pelaksana</p>
+            </div>
+            <div class="chart-legend">
+              <span class="legend-item"><span class="legend-swatch" style="background:#3b82f6"></span>Total Peserta</span>
+              <span class="legend-item"><span class="legend-swatch" style="background:#10b981"></span>Lulus</span>
+              <span class="legend-item"><span class="legend-swatch" style="background:#ef4444"></span>Tidak Lulus</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="chart-wrap" id="compareChartBox"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Pelatihan dengan Tidak Lulus Terbanyak</h2>
+              <p>Klik baris untuk melihat detail angkatan</p>
+            </div>
+            <button class="btn btn-sm no-print" id="btnSeeAllFail">Lihat Semua</button>
+          </div>
+          <div class="card-body">
+            ${renderFailureBars(failGroups)}
+          </div>
+        </div>
+      </section>
+    `;
+
+    // Bind overview interactions
+    const dismiss = document.getElementById('dismissNotice');
+    if (dismiss) {
+      dismiss.addEventListener('click', () => {
+        state.noticeDismissed = true;
+        localStorage.setItem(NOTICE_KEY, '1');
+        renderOverview();
+      });
+    }
+
+    el.viewRoot.querySelectorAll('.satpel-card[data-goto]').forEach((card) => {
+      card.addEventListener('click', () => {
+        state.view = card.dataset.goto;
+        state.tableMode = 'angkatan';
+        state.filterSatpel = 'all';
+        render();
+      });
+    });
+
+    const seeAllFail = document.getElementById('btnSeeAllFail');
+    if (seeAllFail) {
+      seeAllFail.addEventListener('click', () => {
+        state.view = 'tidak_lulus';
+        state.tableMode = 'angkatan';
+        render();
+      });
+    }
+
+    el.viewRoot.querySelectorAll('.hbar-item[data-search]').forEach((item) => {
+      item.addEventListener('click', () => {
+        state.view = 'tidak_lulus';
+        state.tableMode = 'angkatan';
+        state.search = item.dataset.search;
+        render();
+      });
+    });
+
+    renderMonthlyChart(document.getElementById('monthlyChartBox'), monthly);
+    renderDonutChart(document.getElementById('donutChartBox'), allStats);
+    renderCompareChart(document.getElementById('compareChartBox'), ptStats, skStats);
+  }
+
+  function renderMonthlyChart(container, data) {
+    const W = 680;
+    const H = 265;
+    const pad = { top: 20, right: 16, bottom: 38, left: 46 };
+    const plotW = W - pad.left - pad.right;
+    const plotH = H - pad.top - pad.bottom;
+    const maxVal = Math.max(100, ...data.map((d) => d.total));
+    const ceilMax = Math.ceil(maxVal / 100) * 100;
+    const ticks = 4;
+
+    let grid = '';
+    for (let i = 0; i <= ticks; i++) {
+      const v = (ceilMax / ticks) * i;
+      const y = pad.top + plotH - (v / ceilMax) * plotH;
+      grid += `<line x1="${pad.left}" y1="${y}" x2="${W - pad.right}" y2="${y}" stroke="#e2e8f0" stroke-dasharray="${i === 0 ? '' : '3 3'}"/>`;
+      grid += `<text x="${pad.left - 8}" y="${y + 4}" text-anchor="end" font-size="11" fill="#64748b">${fmtNum(v)}</text>`;
+    }
+
+    const slotW = plotW / data.length;
+    const barW = Math.min(34, slotW * 0.6);
+
+    let bars = '';
+    data.forEach((d, idx) => {
+      const x = pad.left + slotW * idx + (slotW - barW) / 2;
+      const hPT = (d.pt / ceilMax) * plotH;
+      const hSK = (d.sk / ceilMax) * plotH;
+      const yPT = pad.top + plotH - hPT;
+      const ySK = yPT - hSK;
+
+      bars += `<g class="m-bar" data-idx="${idx}" style="cursor:pointer">`;
+      bars += `<rect x="${pad.left + slotW * idx}" y="${pad.top}" width="${slotW}" height="${plotH}" fill="transparent"/>`;
+      if (d.pt > 0) {
+        bars += `<rect x="${x}" y="${yPT}" width="${barW}" height="${hPT}" rx="${d.sk > 0 ? 0 : 4}" fill="#1d4ed8"/>`;
+      }
+      if (d.sk > 0) {
+        bars += `<rect x="${x}" y="${ySK}" width="${barW}" height="${hSK}" rx="4" fill="#0d9488"/>`;
+      }
+      if (d.total > 0) {
+        bars += `<text x="${x + barW / 2}" y="${ySK - 5}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#334155">${fmtNum(d.total)}</text>`;
+      }
+      bars += `<text x="${x + barW / 2}" y="${H - 14}" text-anchor="middle" font-size="11.5" font-weight="600" fill="#475569">${d.month.short}</text>`;
+      bars += `</g>`;
+    });
+
+    container.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Grafik Peserta per Bulan">${grid}${bars}</svg>`;
+
+    container.querySelectorAll('.m-bar').forEach((g) => {
+      const d = data[Number(g.dataset.idx)];
+      g.addEventListener('mouseenter', (e) => {
+        showTooltip(
+          e,
+          `<strong>${d.month.name} ${state.activeYear}</strong>
+           <div>Total Peserta: <b>${fmtNum(d.total)}</b> (${d.angkatan} angkatan)</div>
+           <div>Pem. &amp; Teknis: ${fmtNum(d.pt)}</div>
+           <div>Sosial Kultural: ${fmtNum(d.sk)}</div>
+           <div>Kelulusan: ${fmtPct(d.lulus, d.total, 2)}</div>`
+        );
+      });
+      g.addEventListener('mousemove', moveTooltip);
+      g.addEventListener('mouseleave', hideTooltip);
+      g.addEventListener('click', () => {
+        if (d.total === 0) return;
+        state.view = 'all';
+        state.tableMode = 'angkatan';
+        state.filterBulan = String(d.month.id);
+        render();
+      });
+    });
+  }
+
+  function renderDonutChart(container, stats) {
+    const r = 70;
+    const cx = 92;
+    const cy = 92;
+    const circ = 2 * Math.PI * r;
+    const passFrac = stats.peserta > 0 ? stats.lulus / stats.peserta : 0;
+    const failFrac = 1 - passFrac;
+    const passLen = circ * passFrac;
+    const failLen = Math.max(failFrac > 0 ? 4 : 0, circ * failFrac);
+
+    container.innerHTML = `
+      <div class="donut-svg-wrap">
+        <svg viewBox="0 0 184 184" width="185" height="185">
+          <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#f1f5f9" stroke-width="20"/>
+          <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#10b981" stroke-width="20"
+            stroke-dasharray="${passLen} ${circ}" transform="rotate(-90 ${cx} ${cy})"
+            id="donutPassSeg" style="cursor:pointer;transition:stroke-dasharray 0.4s ease"/>
+          ${stats.tidakLulus > 0 ? `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#ef4444" stroke-width="20"
+            stroke-dasharray="${failLen} ${circ}" stroke-dashoffset="${-passLen}"
+            transform="rotate(-90 ${cx} ${cy})" id="donutFailSeg" style="cursor:pointer"/>` : ''}
+          <text x="${cx}" y="${cy - 4}" text-anchor="middle" font-size="24" font-weight="800" fill="#0f2942">${fmtPct(stats.lulus, stats.peserta, 2)}</text>
+          <text x="${cx}" y="${cy + 16}" text-anchor="middle" font-size="11.5" font-weight="600" fill="#64748b">Tingkat Lulus</text>
+        </svg>
+      </div>
+      <div class="donut-stats">
+        <div class="donut-stat-row">
+          <div class="donut-stat-left">
+            <span class="legend-swatch" style="background:#10b981"></span>
+            <span>Peserta Lulus</span>
+          </div>
+          <div class="donut-stat-right">
+            <strong class="tabular">${fmtNum(stats.lulus)}</strong>
+            <small>${fmtPct(stats.lulus, stats.peserta, 2)}</small>
+          </div>
+        </div>
+        <div class="donut-stat-row">
+          <div class="donut-stat-left">
+            <span class="legend-swatch" style="background:#ef4444"></span>
+            <span>Tidak Lulus</span>
+          </div>
+          <div class="donut-stat-right">
+            <strong class="tabular">${fmtNum(stats.tidakLulus)}</strong>
+            <small>${stats.peserta > 0 ? ((stats.tidakLulus / stats.peserta) * 100).toFixed(2).replace('.', ',') + '%' : '0%'}</small>
+          </div>
+        </div>
+        <div class="donut-stat-row">
+          <div class="donut-stat-left">
+            <span class="legend-swatch" style="background:#1d4ed8"></span>
+            <span>Total Peserta</span>
+          </div>
+          <div class="donut-stat-right">
+            <strong class="tabular">${fmtNum(stats.peserta)}</strong>
+            <small>${fmtNum(stats.angkatan)} angkatan</small>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const passEl = document.getElementById('donutPassSeg');
+    if (passEl) {
+      passEl.addEventListener('mouseenter', (e) => {
+        showTooltip(e, `<strong>Peserta Lulus</strong><div>${fmtNum(stats.lulus)} orang (${fmtPct(stats.lulus, stats.peserta, 2)})</div>`);
+      });
+      passEl.addEventListener('mousemove', moveTooltip);
+      passEl.addEventListener('mouseleave', hideTooltip);
+    }
+    const failEl = document.getElementById('donutFailSeg');
+    if (failEl) {
+      failEl.addEventListener('mouseenter', (e) => {
+        showTooltip(e, `<strong>Peserta Tidak Lulus</strong><div>${fmtNum(stats.tidakLulus)} orang (${((stats.tidakLulus / stats.peserta) * 100).toFixed(2).replace('.', ',')}%)</div>`);
+      });
+      failEl.addEventListener('mousemove', moveTooltip);
+      failEl.addEventListener('mouseleave', hideTooltip);
+    }
+  }
+
+  function renderCompareChart(container, ptStats, skStats) {
+    const groups = [
+      { label: 'Pemerintahan & Teknis', stats: ptStats },
+      { label: 'Sosial Kultural', stats: skStats },
+    ];
+    const W = 540;
+    const H = 250;
+    const pad = { top: 26, right: 20, bottom: 42, left: 52 };
+    const plotW = W - pad.left - pad.right;
+    const plotH = H - pad.top - pad.bottom;
+    const maxVal = Math.max(200, ptStats.peserta, skStats.peserta);
+    const ceilMax = Math.ceil(maxVal / 250) * 250;
+
+    let grid = '';
+    for (let i = 0; i <= 4; i++) {
+      const v = (ceilMax / 4) * i;
+      const y = pad.top + plotH - (v / ceilMax) * plotH;
+      grid += `<line x1="${pad.left}" y1="${y}" x2="${W - pad.right}" y2="${y}" stroke="#e2e8f0" stroke-dasharray="${i === 0 ? '' : '3 3'}"/>`;
+      grid += `<text x="${pad.left - 8}" y="${y + 4}" text-anchor="end" font-size="11" fill="#64748b">${fmtNum(v)}</text>`;
+    }
+
+    const groupW = plotW / groups.length;
+    const barW = 46;
+    const gap = 12;
+    let body = '';
+
+    groups.forEach((g, idx) => {
+      const cx = pad.left + groupW * idx + groupW / 2;
+      const series = [
+        { name: 'Total Peserta', val: g.stats.peserta, color: '#3b82f6' },
+        { name: 'Lulus', val: g.stats.lulus, color: '#10b981' },
+        { name: 'Tidak Lulus', val: g.stats.tidakLulus, color: '#ef4444' },
+      ];
+      const totalWidth = series.length * barW + (series.length - 1) * gap;
+      const startX = cx - totalWidth / 2;
+
+      series.forEach((s, si) => {
+        const bx = startX + si * (barW + gap);
+        const bh = s.val > 0 ? Math.max(4, (s.val / ceilMax) * plotH) : 0;
+        const by = pad.top + plotH - bh;
+        body += `<rect class="c-bar" data-group="${esc(g.label)}" data-name="${s.name}" data-val="${s.val}" data-pct="${fmtPct(g.stats.lulus, g.stats.peserta, 2)}"
+          x="${bx}" y="${by}" width="${barW}" height="${bh}" rx="5" fill="${s.color}" style="cursor:pointer"/>`;
+        body += `<text x="${bx + barW / 2}" y="${by - 6}" text-anchor="middle" font-size="11" font-weight="700" fill="#1e293b">${fmtNum(s.val)}</text>`;
+      });
+
+      body += `<text x="${cx}" y="${H - 20}" text-anchor="middle" font-size="12" font-weight="700" fill="#0f2942">${esc(g.label)}</text>`;
+      body += `<text x="${cx}" y="${H - 5}" text-anchor="middle" font-size="11" fill="#64748b">Kelulusan: ${fmtPct(g.stats.lulus, g.stats.peserta, 2)}</text>`;
+    });
+
+    container.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Perbandingan Antar Satpel">${grid}${body}</svg>`;
+    container.querySelectorAll('.c-bar').forEach((rect) => {
+      rect.addEventListener('mouseenter', (e) => {
+        showTooltip(
+          e,
+          `<strong>${rect.dataset.group}</strong>
+           <div>${rect.dataset.name}: <b>${fmtNum(Number(rect.dataset.val))}</b> peserta</div>
+           <div>Persentase Kelulusan Satpel: ${rect.dataset.pct}</div>`
+        );
+      });
+      rect.addEventListener('mousemove', moveTooltip);
+      rect.addEventListener('mouseleave', hideTooltip);
+    });
+  }
+
+  function renderFailureBars(failGroups) {
+    if (failGroups.length === 0) {
+      return `<div class="empty-state" style="padding:26px 10px;">
+        <h3>Semua Peserta Lulus 100%!</h3>
+        <p style="margin:0">Tidak ada peserta yang tidak lulus pada data saat ini.</p>
+      </div>`;
+    }
+    const maxFail = Math.max(...failGroups.map((g) => g.tidakLulus), 1);
+    return `<div class="hbar-list">
+      ${failGroups
+        .map(
+          (g) => `
+        <div class="hbar-item" data-search="${esc(g.namaPelatihan)}">
+          <div class="hbar-top">
+            <span class="hbar-title" title="${esc(g.namaPelatihan)}">${esc(g.namaPelatihan)}</span>
+            <span class="hbar-val tabular">${fmtNum(g.tidakLulus)} tidak lulus</span>
+          </div>
+          <div class="hbar-track">
+            <div class="hbar-fill" style="width:${(g.tidakLulus / maxFail) * 100}%"></div>
+          </div>
+          <div class="hbar-meta">${esc(SATPEL_MAP[g.satpel].shortName)} · ${fmtNum(g.lulus)}/${fmtNum(g.peserta)} lulus (${fmtPct(g.lulus, g.peserta, 1)}) · ${g.angkatanCount} angkatan</div>
+        </div>`
+        )
+        .join('')}
+    </div>`;
+  }
+
+  // ==================== DATA TABLE PAGE ====================
+  function renderDataPage() {
+    const filtered = getFilteredRecords();
+    const stats = computeStats(filtered);
+    const showSatpelFilter = ['all', 'grouped', 'tidak_lulus'].includes(state.view);
+    const showStatusFilter = state.view !== 'tidak_lulus';
+    const isGroupedMode = state.view === 'grouped' || state.tableMode === 'pelatihan';
+
+    el.viewRoot.innerHTML = `
+      ${renderKpiStrip(stats, false)}
+
+      <section class="card">
+        <div class="toolbar no-print">
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="text" id="searchInput" value="${esc(state.search)}" placeholder="Cari nama pelatihan, angkatan, jadwal, atau keterangan..." />
+          </div>
+
+          ${
+            showSatpelFilter
+              ? `<select class="filter-select" id="filterSatpel">
+                  <option value="all" ${state.filterSatpel === 'all' ? 'selected' : ''}>Semua Satpel</option>
+                  <option value="pemerintahan_teknis" ${state.filterSatpel === 'pemerintahan_teknis' ? 'selected' : ''}>Pemerintahan &amp; Teknis</option>
+                  <option value="sosial_kultural" ${state.filterSatpel === 'sosial_kultural' ? 'selected' : ''}>Sosial Kultural</option>
+                </select>`
+              : ''
+          }
+
+          <select class="filter-select" id="filterBulan">
+            <option value="all" ${state.filterBulan === 'all' ? 'selected' : ''}>Semua Bulan</option>
+            ${META.months
+              .map(
+                (m) =>
+                  `<option value="${m.id}" ${String(state.filterBulan) === String(m.id) ? 'selected' : ''}>${m.name}</option>`
+              )
+              .join('')}
+          </select>
+
+          ${
+            showStatusFilter
+              ? `<select class="filter-select" id="filterStatus">
+                  <option value="all" ${state.filterStatus === 'all' ? 'selected' : ''}>Semua Status</option>
+                  <option value="lulus_penuh" ${state.filterStatus === 'lulus_penuh' ? 'selected' : ''}>100% Lulus</option>
+                  <option value="ada_tidak_lulus" ${state.filterStatus === 'ada_tidak_lulus' ? 'selected' : ''}>Ada Tidak Lulus</option>
+                </select>`
+              : ''
+          }
+
+          <select class="filter-select" id="filterEval">
+            <option value="all" ${state.filterEval === 'all' ? 'selected' : ''}>Evaluasi: Semua</option>
+            <option value="sudah" ${state.filterEval === 'sudah' ? 'selected' : ''}>Sudah Evaluasi</option>
+            <option value="belum" ${state.filterEval === 'belum' ? 'selected' : ''}>Belum Evaluasi</option>
+          </select>
+
+          ${
+            state.view !== 'grouped'
+              ? `<div class="view-toggle">
+                  <button type="button" data-mode="angkatan" class="${!isGroupedMode ? 'active' : ''}">Per Angkatan</button>
+                  <button type="button" data-mode="pelatihan" class="${isGroupedMode ? 'active' : ''}">Per Pelatihan</button>
+                </div>`
+              : `<button type="button" class="btn btn-sm" id="btnExpandAll">${
+                  state.expandedGroups.size > 0 ? 'Tutup Semua' : 'Buka Semua'
+                }</button>`
+          }
+        </div>
+
+        <div class="info-bar">
+          <div>
+            Menampilkan <strong>${fmtNum(stats.angkatan)}</strong> angkatan dari <strong>${fmtNum(stats.trainings)}</strong> jenis pelatihan
+            · Total <strong>${fmtNum(stats.peserta)}</strong> peserta
+            (Lulus: <strong style="color:var(--success)">${fmtNum(stats.lulus)}</strong>, Tidak Lulus: <strong style="color:var(--danger)">${fmtNum(stats.tidakLulus)}</strong>)
+          </div>
+          ${
+            hasActiveFilters()
+              ? `<button class="btn btn-sm no-print" id="btnClearFilters">Reset Filter</button>`
+              : ''
+          }
+        </div>
+
+        <div class="table-wrap">
+          ${isGroupedMode ? renderGroupedTable(filtered, stats) : renderFlatTable(filtered, stats)}
+        </div>
+      </section>
+    `;
+
+    bindTableControls(filtered);
+  }
+
+  function hasActiveFilters() {
+    return (
+      state.search.trim() !== '' ||
+      state.filterSatpel !== 'all' ||
+      state.filterBulan !== 'all' ||
+      state.filterStatus !== 'all' ||
+      state.filterEval !== 'all' ||
+      state.sortKey !== 'default'
+    );
+  }
+
+  function sortArrow(key) {
+    if (state.sortKey !== key) return '<span class="sort-indicator">↕</span>';
+    return `<span class="sort-indicator">${state.sortDir === 'asc' ? '▲' : '▼'}</span>`;
+  }
+
+  function renderFlatTable(rows, stats) {
+    if (rows.length === 0) {
+      return `<div class="empty-state">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <h3>${getYearRecords().length === 0 ? `Belum ada data untuk Tahun ${state.activeYear}` : 'Tidak ada data yang cocok'}</h3>
+        <p style="margin:0">${getYearRecords().length === 0 ? 'Klik tombol "Tambah Data" di atas untuk menambahkan data pelatihan tahun ini.' : 'Ubah kata kunci pencarian atau filter, atau tambahkan data pelatihan baru.'}</p>
+      </div>`;
+    }
+
+    const showSatpelCol = ['all', 'tidak_lulus'].includes(state.view);
+
+    const body = rows
+      .map((r, i) => {
+        const tidakLulus = r.peserta - r.lulus;
+        const pct = pctValue(r.lulus, r.peserta);
+        const sMeta = SATPEL_MAP[r.satpel];
+        return `
+          <tr>
+            <td class="center tabular" style="color:var(--text-muted);width:48px">${i + 1}</td>
+            <td>
+              <span class="training-name">${esc(r.namaPelatihan)}</span>
+              ${showSatpelCol ? `<span class="satpel-chip ${r.satpel === 'pemerintahan_teknis' ? 'pt' : 'sk'}" style="margin-top:4px">${esc(sMeta.shortName)}</span>` : ''}
+            </td>
+            <td class="center tabular"><strong>${esc(r.angkatan)}</strong></td>
+            <td class="jadwal-cell">${esc(r.jadwal)}</td>
+            <td class="num tabular"><strong>${fmtNum(r.peserta)}</strong></td>
+            <td class="num tabular" style="color:var(--success);font-weight:700">${fmtNum(r.lulus)}</td>
+            <td class="num tabular" style="color:${tidakLulus > 0 ? 'var(--danger)' : 'var(--text-muted)'};font-weight:${tidakLulus > 0 ? '700' : '500'}">${fmtNum(tidakLulus)}</td>
+            <td class="num pct-cell">
+              <div class="pct-row">
+                <div class="pct-bar"><div style="width:${pct.toFixed(1)}%;background:${pctColor(pct)}"></div></div>
+                <span class="badge ${pctBadgeClass(pct)} tabular">${fmtPct(r.lulus, r.peserta, 1)}</span>
+              </div>
+            </td>
+            <td style="max-width:190px;font-size:12px;color:${tidakLulus > 0 ? 'var(--danger)' : 'var(--text-muted)'}">${esc(r.keterangan || '-')}</td>
+            <td class="center no-print">
+              <button class="eval-toggle ${r.sudahEvaluasi ? 'done' : ''}" data-toggle-eval="${esc(r.id)}" title="Klik untuk ubah status evaluasi">
+                ${r.sudahEvaluasi ? '✓ Sudah' : 'Belum'}
+              </button>
+            </td>
+            <td class="center col-actions no-print">
+              <div class="row-actions">
+                <button class="btn-icon" data-edit="${esc(r.id)}" title="Edit data">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                </button>
+                <button class="btn-icon delete" data-delete="${esc(r.id)}" title="Hapus data">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+                </button>
+              </div>
+            </td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    return `
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th class="center">No</th>
+            <th class="sortable ${state.sortKey === 'nama' ? 'sorted' : ''}" data-sort="nama">Nama Pelatihan ${sortArrow('nama')}</th>
+            <th class="center sortable ${state.sortKey === 'angkatan' ? 'sorted' : ''}" data-sort="angkatan">Angk. ${sortArrow('angkatan')}</th>
+            <th class="sortable ${state.sortKey === 'bulan' ? 'sorted' : ''}" data-sort="bulan">Jadwal Pelaksanaan ${sortArrow('bulan')}</th>
+            <th class="num sortable ${state.sortKey === 'peserta' ? 'sorted' : ''}" data-sort="peserta">Peserta ${sortArrow('peserta')}</th>
+            <th class="num sortable ${state.sortKey === 'lulus' ? 'sorted' : ''}" data-sort="lulus">Lulus ${sortArrow('lulus')}</th>
+            <th class="num sortable ${state.sortKey === 'tidakLulus' ? 'sorted' : ''}" data-sort="tidakLulus">Tidak Lulus ${sortArrow('tidakLulus')}</th>
+            <th class="num sortable ${state.sortKey === 'pct' ? 'sorted' : ''}" data-sort="pct">Persentase ${sortArrow('pct')}</th>
+            <th>Keterangan</th>
+            <th class="center no-print">Evaluasi</th>
+            <th class="center col-actions no-print">Aksi</th>
+          </tr>
+        </thead>
+        <tbody>${body}</tbody>
+        <tfoot>
+          <tr>
+            <td colspan="4">TOTAL (${fmtNum(stats.trainings)} Jenis Pelatihan · ${fmtNum(stats.angkatan)} Angkatan)</td>
+            <td class="num tabular">${fmtNum(stats.peserta)}</td>
+            <td class="num tabular">${fmtNum(stats.lulus)}</td>
+            <td class="num tabular">${fmtNum(stats.tidakLulus)}</td>
+            <td class="num tabular">${fmtPct(stats.lulus, stats.peserta, 2)}</td>
+            <td colspan="3"></td>
+          </tr>
+        </tfoot>
+      </table>
+    `;
+  }
+
+  function renderGroupedTable(rows, stats) {
+    const groups = groupByTraining(rows);
+    if (groups.length === 0) {
+      return `<div class="empty-state">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <h3>${getYearRecords().length === 0 ? `Belum ada data untuk Tahun ${state.activeYear}` : 'Tidak ada pelatihan yang cocok'}</h3>
+        <p style="margin:0">${getYearRecords().length === 0 ? 'Klik tombol "Tambah Data" di atas untuk menambahkan data pelatihan tahun ini.' : 'Ubah kata kunci pencarian atau filter Anda.'}</p>
+      </div>`;
+    }
+
+    if (state.sortKey !== 'default') {
+      const dir = state.sortDir === 'desc' ? -1 : 1;
+      groups.sort((a, b) => {
+        if (state.sortKey === 'nama') return a.namaPelatihan.localeCompare(b.namaPelatihan, 'id') * dir;
+        if (state.sortKey === 'peserta') return (a.peserta - b.peserta) * dir;
+        if (state.sortKey === 'lulus') return (a.lulus - b.lulus) * dir;
+        if (state.sortKey === 'tidakLulus') return (a.tidakLulus - b.tidakLulus) * dir;
+        if (state.sortKey === 'pct') return (a.pct - b.pct) * dir;
+        if (state.sortKey === 'angkatan') return (a.angkatanCount - b.angkatanCount) * dir;
+        return 0;
+      });
+    }
+
+    let body = '';
+    groups.forEach((g, idx) => {
+      const expanded = state.expandedGroups.has(g.key);
+      const sMeta = SATPEL_MAP[g.satpel];
+      body += `
+        <tr class="group-row ${expanded ? 'expanded' : ''}" data-group-toggle="${esc(g.key)}">
+          <td class="center tabular" style="color:var(--text-muted);width:48px">${idx + 1}</td>
+          <td>
+            <button type="button" class="expand-btn no-print" aria-label="Buka rincian">${expanded ? '−' : '+'}</button>
+            <span class="training-name" style="display:inline">${esc(g.namaPelatihan)}</span>
+            <div style="margin-top:4px;padding-left:29px">
+              <span class="satpel-chip ${g.satpel === 'pemerintahan_teknis' ? 'pt' : 'sk'}">${esc(sMeta.shortName)}</span>
+            </div>
+          </td>
+          <td class="center tabular"><span class="badge neutral">${fmtNum(g.angkatanCount)} angkatan</span></td>
+          <td class="num tabular"><strong>${fmtNum(g.peserta)}</strong></td>
+          <td class="num tabular" style="color:var(--success);font-weight:700">${fmtNum(g.lulus)}</td>
+          <td class="num tabular" style="color:${g.tidakLulus > 0 ? 'var(--danger)' : 'var(--text-muted)'};font-weight:${g.tidakLulus > 0 ? '700' : '500'}">${fmtNum(g.tidakLulus)}</td>
+          <td class="num pct-cell">
+            <div class="pct-row">
+              <div class="pct-bar"><div style="width:${g.pct.toFixed(1)}%;background:${pctColor(g.pct)}"></div></div>
+              <span class="badge ${pctBadgeClass(g.pct)} tabular">${fmtPct(g.lulus, g.peserta, 1)}</span>
+            </div>
+          </td>
+          <td class="center tabular no-print" style="font-size:12px;color:var(--text-muted)">${g.evaluasiCount}/${g.angkatanCount}</td>
+        </tr>
+      `;
+
+      if (expanded) {
+        g.items.forEach((item) => {
+          const tl = item.peserta - item.lulus;
+          const p = pctValue(item.lulus, item.peserta);
+          body += `
+            <tr class="child-row">
+              <td></td>
+              <td>
+                <div style="font-weight:600;color:var(--text-secondary)">Angkatan ${esc(item.angkatan)}</div>
+                <div style="font-size:11.5px;color:var(--text-muted)">${esc(item.jadwal)}</div>
+                ${item.keterangan ? `<div style="font-size:11.5px;color:${tl > 0 ? 'var(--danger)' : 'var(--text-muted)'};margin-top:2px">Ket: ${esc(item.keterangan)}</div>` : ''}
+              </td>
+              <td class="center tabular" style="font-size:12px;color:var(--text-muted)">Angk. ${esc(item.angkatan)}</td>
+              <td class="num tabular">${fmtNum(item.peserta)}</td>
+              <td class="num tabular" style="color:var(--success)">${fmtNum(item.lulus)}</td>
+              <td class="num tabular" style="color:${tl > 0 ? 'var(--danger)' : 'var(--text-muted)'}">${fmtNum(tl)}</td>
+              <td class="num"><span class="badge ${pctBadgeClass(p)} tabular">${fmtPct(item.lulus, item.peserta, 1)}</span></td>
+              <td class="center no-print">
+                <div class="row-actions">
+                  <button class="btn-icon" data-edit="${esc(item.id)}" title="Edit angkatan">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                  </button>
+                  <button class="btn-icon delete" data-delete="${esc(item.id)}" title="Hapus angkatan">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+                  </button>
+                </div>
+              </td>
+            </tr>
+          `;
+        });
+      }
+    });
+
+    return `
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th class="center">No</th>
+            <th class="sortable ${state.sortKey === 'nama' ? 'sorted' : ''}" data-sort="nama">Nama Pelatihan ${sortArrow('nama')}</th>
+            <th class="center sortable ${state.sortKey === 'angkatan' ? 'sorted' : ''}" data-sort="angkatan">Jml Angkatan ${sortArrow('angkatan')}</th>
+            <th class="num sortable ${state.sortKey === 'peserta' ? 'sorted' : ''}" data-sort="peserta">Total Peserta ${sortArrow('peserta')}</th>
+            <th class="num sortable ${state.sortKey === 'lulus' ? 'sorted' : ''}" data-sort="lulus">Total Lulus ${sortArrow('lulus')}</th>
+            <th class="num sortable ${state.sortKey === 'tidakLulus' ? 'sorted' : ''}" data-sort="tidakLulus">Tidak Lulus ${sortArrow('tidakLulus')}</th>
+            <th class="num sortable ${state.sortKey === 'pct' ? 'sorted' : ''}" data-sort="pct">Persentase ${sortArrow('pct')}</th>
+            <th class="center no-print">Evaluasi / Aksi</th>
+          </tr>
+        </thead>
+        <tbody>${body}</tbody>
+        <tfoot>
+          <tr>
+            <td colspan="2">TOTAL (${fmtNum(groups.length)} Jenis Pelatihan)</td>
+            <td class="center tabular">${fmtNum(stats.angkatan)} angkatan</td>
+            <td class="num tabular">${fmtNum(stats.peserta)}</td>
+            <td class="num tabular">${fmtNum(stats.lulus)}</td>
+            <td class="num tabular">${fmtNum(stats.tidakLulus)}</td>
+            <td class="num tabular">${fmtPct(stats.lulus, stats.peserta, 2)}</td>
+            <td class="no-print"></td>
+          </tr>
+        </tfoot>
+      </table>
+    `;
+  }
+
+  function bindTableControls(filteredRows) {
+    const searchInput = document.getElementById('searchInput');
+    if (searchInput) {
+      let timer;
+      searchInput.addEventListener('input', (e) => {
+        clearTimeout(timer);
+        const val = e.target.value;
+        timer = setTimeout(() => {
+          state.search = val;
+          const pos = e.target.selectionStart;
+          renderDataPage();
+          const newInput = document.getElementById('searchInput');
+          if (newInput) {
+            newInput.focus();
+            newInput.setSelectionRange(pos, pos);
+          }
+        }, 120);
+      });
+    }
+
+    const bindSelect = (id, key) => {
+      const node = document.getElementById(id);
+      if (node) {
+        node.addEventListener('change', (e) => {
+          state[key] = e.target.value;
+          renderDataPage();
+        });
+      }
+    };
+    bindSelect('filterSatpel', 'filterSatpel');
+    bindSelect('filterBulan', 'filterBulan');
+    bindSelect('filterStatus', 'filterStatus');
+    bindSelect('filterEval', 'filterEval');
+
+    const clearBtn = document.getElementById('btnClearFilters');
+    if (clearBtn) {
+      clearBtn.addEventListener('click', () => {
+        state.search = '';
+        state.filterSatpel = 'all';
+        state.filterBulan = 'all';
+        state.filterStatus = 'all';
+        state.filterEval = 'all';
+        state.sortKey = 'default';
+        state.sortDir = 'asc';
+        renderDataPage();
+      });
+    }
+
+    el.viewRoot.querySelectorAll('.view-toggle button[data-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.tableMode = btn.dataset.mode;
+        renderDataPage();
+      });
+    });
+
+    const expandAllBtn = document.getElementById('btnExpandAll');
+    if (expandAllBtn) {
+      expandAllBtn.addEventListener('click', () => {
+        if (state.expandedGroups.size > 0) {
+          state.expandedGroups.clear();
+        } else {
+          groupByTraining(filteredRows).forEach((g) => state.expandedGroups.add(g.key));
+        }
+        renderDataPage();
+      });
+    }
+
+    el.viewRoot.querySelectorAll('th.sortable[data-sort]').forEach((th) => {
+      th.addEventListener('click', () => {
+        const key = th.dataset.sort;
+        if (state.sortKey === key) {
+          state.sortDir = state.sortDir === 'asc' ? 'desc' : 'asc';
+        } else {
+          state.sortKey = key;
+          state.sortDir = ['peserta', 'lulus', 'tidakLulus'].includes(key) ? 'desc' : 'asc';
+        }
+        renderDataPage();
+      });
+    });
+
+    el.viewRoot.querySelectorAll('tr[data-group-toggle]').forEach((tr) => {
+      tr.addEventListener('click', () => {
+        const key = tr.dataset.groupToggle;
+        if (state.expandedGroups.has(key)) state.expandedGroups.delete(key);
+        else state.expandedGroups.add(key);
+        renderDataPage();
+      });
+    });
+
+    el.viewRoot.querySelectorAll('[data-toggle-eval]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const rec = getYearRecords().find((r) => r.id === btn.dataset.toggleEval);
+        if (!rec) return;
+        rec.sudahEvaluasi = !rec.sudahEvaluasi;
+        saveRecords();
+        renderDataPage();
+      });
+    });
+
+    el.viewRoot.querySelectorAll('[data-edit]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openRecordModal(btn.dataset.edit);
+      });
+    });
+
+    el.viewRoot.querySelectorAll('[data-delete]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        promptDelete(btn.dataset.delete);
+      });
+    });
+  }
+
+  // ==================== CRUD MODAL ====================
+  function refreshTrainingDatalist() {
+    const allNames = [];
+    state.years.forEach((yr) => {
+      getYearRecords(yr).forEach((r) => allNames.push(r.namaPelatihan));
+    });
+    const names = Array.from(new Set(allNames)).sort((a, b) => a.localeCompare(b, 'id'));
+    el.trainingNameList.innerHTML = names.map((n) => `<option value="${esc(n)}"></option>`).join('');
+  }
+
+  function updateFormPreview() {
+    const p = Number(el.fieldPeserta.value) || 0;
+    const l = Number(el.fieldLulus.value) || 0;
+    const tl = p - l;
+    el.previewTidakLulus.textContent = p > 0 && tl >= 0 ? fmtNum(tl) : '-';
+    el.previewTidakLulus.className = 'tabular ' + (tl > 0 ? 'fail' : '');
+
+    if (p > 0 && l >= 0 && l <= p) {
+      const pct = pctValue(l, p);
+      el.previewPersentase.textContent = fmtPct(l, p, 2);
+      el.previewPersentase.className = 'tabular';
+      el.previewPersentase.style.color = pctColor(pct);
+      el.previewStatus.textContent = tl === 0 ? 'Lulus 100%' : 'Ada Tidak Lulus';
+      el.previewStatus.style.color = tl === 0 ? 'var(--success)' : 'var(--danger)';
+    } else {
+      el.previewPersentase.textContent = '-';
+      el.previewPersentase.style.color = 'var(--text-muted)';
+      el.previewStatus.textContent = l > p ? 'Tidak Valid' : '-';
+      el.previewStatus.style.color = l > p ? 'var(--danger)' : 'var(--text-muted)';
+    }
+  }
+
+  function openRecordModal(id = null) {
+    el.recordFormError.classList.remove('visible');
+    el.recordFormError.textContent = '';
+
+    if (id) {
+      const rec = getYearRecords().find((r) => r.id === id);
+      if (!rec) return;
+      el.recordModalTitle.textContent = `Edit Data Pelatihan (${rec.tahun})`;
+      el.fieldId.value = rec.id;
+      el.fieldTahun.value = String(rec.tahun);
+      el.fieldSatpel.value = rec.satpel;
+      el.fieldBulan.value = String(rec.bulan);
+      el.fieldNama.value = rec.namaPelatihan;
+      el.fieldAngkatan.value = rec.angkatan;
+      el.fieldJadwal.value = rec.jadwal;
+      el.fieldPeserta.value = rec.peserta;
+      el.fieldLulus.value = rec.lulus;
+      el.fieldKeterangan.value = rec.keterangan;
+      el.fieldEvaluasi.checked = rec.sudahEvaluasi;
+    } else {
+      el.recordModalTitle.textContent = `Tambah Data Pelatihan (${state.activeYear})`;
+      el.recordForm.reset();
+      el.fieldId.value = '';
+      el.fieldTahun.value = String(state.activeYear);
+      el.fieldSatpel.value =
+        state.view === 'sosial_kultural' ? 'sosial_kultural' : 'pemerintahan_teknis';
+      el.fieldBulan.value = String(new Date().getMonth() + 1);
+      el.fieldPeserta.value = 30;
+      el.fieldLulus.value = 30;
+      el.fieldEvaluasi.checked = false;
+    }
+    updateFormPreview();
+    closeCalendarPanel();
+    el.recordModal.classList.add('open');
+    setTimeout(() => el.fieldNama.focus(), 80);
+  }
+
+  function closeRecordModal() {
+    closeCalendarPanel();
+    el.recordModal.classList.remove('open');
+  }
+
+  // ==================== INTERACTIVE CALENDAR PICKER ====================
+  const calState = {
+    open: false,
+    viewYear: 2026,
+    viewMonth: 0, // 0-indexed (0 = Jan)
+    startDate: null, // Date (local midnight)
+    endDate: null,
+    hoverDate: null,
+  };
+
+  function makeLocalDate(y, m, d) {
+    return new Date(y, m, d, 0, 0, 0, 0);
+  }
+
+  function sameDay(a, b) {
+    return a && b && a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  }
+
+  function dateTime(d) {
+    return d ? makeLocalDate(d.getFullYear(), d.getMonth(), d.getDate()).getTime() : 0;
+  }
+
+  function monthIdFromIndoName(name) {
+    if (!name) return null;
+    const s = String(name).toLowerCase().trim();
+    const map = [
+      ['jan', 0], ['feb', 1], ['mar', 2], ['apr', 3], ['mei', 4], ['may', 4],
+      ['jun', 5], ['jul', 6], ['agu', 7], ['ags', 7], ['aug', 7], ['sep', 8],
+      ['okt', 9], ['oct', 9], ['nov', 10], ['des', 11], ['dec', 11],
+    ];
+    for (const [k, v] of map) {
+      if (s.startsWith(k)) return v;
+    }
+    return null;
+  }
+
+  function formatShortDate(d) {
+    if (!d) return 'Pilih tanggal';
+    return `${d.getDate()} ${MONTH_MAP[d.getMonth() + 1].short} ${d.getFullYear()}`;
+  }
+
+  function formatIndonesianSchedule(start, end) {
+    if (!start) return '';
+    const sd = start.getDate();
+    const sm = MONTH_MAP[start.getMonth() + 1].name;
+    const sy = start.getFullYear();
+    if (!end || sameDay(start, end)) {
+      return `${sd} ${sm} ${sy}`;
+    }
+    const ed = end.getDate();
+    const em = MONTH_MAP[end.getMonth() + 1].name;
+    const ey = end.getFullYear();
+    if (sy === ey && start.getMonth() === end.getMonth()) {
+      return `${sd} s.d. ${ed} ${sm} ${sy}`;
+    }
+    if (sy === ey) {
+      return `${sd} ${sm} s.d. ${ed} ${em} ${sy}`;
+    }
+    return `${sd} ${sm} ${sy} s.d. ${ed} ${em} ${ey}`;
+  }
+
+  function parseScheduleText(text, fallbackYear) {
+    const s = String(text || '').trim();
+    if (!s) return { startDate: null, endDate: null };
+    const monthRe = '(Januari|Februari|Maret|April|Mei|Juni|Juli|Agustus|September|Oktober|November|Novemer|Desember|Jan|Feb|Mar|Apr|Jun|Jul|Agu|Ags|Sep|Okt|Nov|Des)';
+    // 1. "28 Desember 2026 s.d. 3 Januari 2027"
+    const reFull = new RegExp(`(\\d{1,2})\\s+${monthRe}\\s+(\\d{4})\\s*(?:s\\.d\\.?|sd|-)\\s*(\\d{1,2})\\s+${monthRe}\\s+(\\d{4})`, 'i');
+    let m = s.match(reFull);
+    if (m) {
+      const m1 = monthIdFromIndoName(m[2]);
+      const m2 = monthIdFromIndoName(m[5]);
+      if (m1 !== null && m2 !== null) {
+        return {
+          startDate: makeLocalDate(Number(m[3]), m1, Number(m[1])),
+          endDate: makeLocalDate(Number(m[6]), m2, Number(m[4])),
+        };
+      }
+    }
+    // 2. "27 April s.d. 5 Mei 2026" (optional year)
+    const reDiffMonth = new RegExp(`(\\d{1,2})\\s+${monthRe}\\s*(?:s\\.d\\.?|sd|-)\\s*(\\d{1,2})\\s+${monthRe}(?:\\s+(\\d{4}))?`, 'i');
+    m = s.match(reDiffMonth);
+    if (m) {
+      const m1 = monthIdFromIndoName(m[2]);
+      const m2 = monthIdFromIndoName(m[4]);
+      const yr = Number(m[5]) || fallbackYear;
+      if (m1 !== null && m2 !== null) {
+        return {
+          startDate: makeLocalDate(yr, m1, Number(m[1])),
+          endDate: makeLocalDate(yr, m2, Number(m[3])),
+        };
+      }
+    }
+    // 3. "3 s.d. 5 Februari 2026" (optional year)
+    const reSameMonth = new RegExp(`(\\d{1,2})\\s*(?:s\\.d\\.?|sd|-)\\s*(\\d{1,2})\\s+${monthRe}(?:\\s+(\\d{4}))?`, 'i');
+    m = s.match(reSameMonth);
+    if (m) {
+      const m1 = monthIdFromIndoName(m[3]);
+      const yr = Number(m[4]) || fallbackYear;
+      if (m1 !== null) {
+        return {
+          startDate: makeLocalDate(yr, m1, Number(m[1])),
+          endDate: makeLocalDate(yr, m1, Number(m[2])),
+        };
+      }
+    }
+    // 4. Single date "15 Januari 2027"
+    const reSingle = new RegExp(`(\\d{1,2})\\s+${monthRe}(?:\\s+(\\d{4}))?`, 'i');
+    m = s.match(reSingle);
+    if (m) {
+      const m1 = monthIdFromIndoName(m[2]);
+      const yr = Number(m[3]) || fallbackYear;
+      if (m1 !== null) {
+        const d = makeLocalDate(yr, m1, Number(m[1]));
+        return { startDate: d, endDate: d };
+      }
+    }
+    return { startDate: null, endDate: null };
+  }
+
+  function populateCalendarSelects() {
+    el.calMonthSelect.innerHTML = META.months
+      .map((m, idx) => `<option value="${idx}">${m.name}</option>`)
+      .join('');
+    const yearSet = new Set([2025, 2026, 2027, 2028, 2029, ...state.years]);
+    state.years.forEach((y) => {
+      yearSet.add(y - 1);
+      yearSet.add(y + 1);
+    });
+    const years = Array.from(yearSet).sort((a, b) => a - b);
+    el.calYearSelect.innerHTML = years
+      .map((y) => `<option value="${y}">${y}</option>`)
+      .join('');
+  }
+
+  function openCalendarPanel() {
+    const formYear = Number(el.fieldTahun.value) || state.activeYear;
+    const formMonthIdx = Math.max(0, Math.min(11, (Number(el.fieldBulan.value) || 1) - 1));
+    const parsed = parseScheduleText(el.fieldJadwal.value, formYear);
+    calState.startDate = parsed.startDate;
+    calState.endDate = parsed.endDate;
+    calState.hoverDate = null;
+
+    if (parsed.startDate) {
+      calState.viewYear = parsed.startDate.getFullYear();
+      calState.viewMonth = parsed.startDate.getMonth();
+    } else {
+      calState.viewYear = formYear;
+      calState.viewMonth = formMonthIdx;
+    }
+
+    calState.open = true;
+    el.scheduleCalendarPanel.hidden = false;
+    el.btnToggleCalendar.classList.add('active');
+    el.btnToggleCalendar.setAttribute('aria-expanded', 'true');
+    renderCalendar();
+    setTimeout(() => {
+      el.scheduleCalendarPanel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }, 30);
+  }
+
+  function closeCalendarPanel() {
+    calState.open = false;
+    el.scheduleCalendarPanel.hidden = true;
+    el.btnToggleCalendar.classList.remove('active');
+    el.btnToggleCalendar.setAttribute('aria-expanded', 'false');
+    calState.hoverDate = null;
+  }
+
+  function renderCalendar() {
+    if (!calState.open) return;
+
+    // Ensure year option exists
+    if (![...el.calYearSelect.options].some((o) => Number(o.value) === calState.viewYear)) {
+      const opt = document.createElement('option');
+      opt.value = String(calState.viewYear);
+      opt.textContent = String(calState.viewYear);
+      el.calYearSelect.appendChild(opt);
+    }
+    el.calMonthSelect.value = String(calState.viewMonth);
+    el.calYearSelect.value = String(calState.viewYear);
+
+    // Hint chips
+    el.calStartText.textContent = formatShortDate(calState.startDate);
+    el.calEndText.textContent = calState.endDate
+      ? formatShortDate(calState.endDate)
+      : calState.startDate
+      ? formatShortDate(calState.startDate)
+      : 'Pilih tanggal';
+    el.calStartChip.classList.toggle('active', Boolean(calState.startDate));
+    el.calEndChip.classList.toggle('active', Boolean(calState.endDate));
+
+    if (!calState.startDate) {
+      el.calStepHint.textContent = 'Klik tanggal mulai';
+    } else if (!calState.endDate) {
+      el.calStepHint.textContent = 'Klik tanggal selesai';
+    } else {
+      el.calStepHint.textContent = sameDay(calState.startDate, calState.endDate)
+        ? '1 hari dipilih'
+        : `${Math.round((dateTime(calState.endDate) - dateTime(calState.startDate)) / 86400000) + 1} hari dipilih`;
+    }
+
+    // Build 42-day grid (Monday first)
+    const firstOfMonth = makeLocalDate(calState.viewYear, calState.viewMonth, 1);
+    const startOffset = (firstOfMonth.getDay() + 6) % 7; // Mon=0 ... Sun=6
+    const gridStart = makeLocalDate(calState.viewYear, calState.viewMonth, 1 - startOffset);
+    const today = new Date();
+    const todayLocal = makeLocalDate(today.getFullYear(), today.getMonth(), today.getDate());
+
+    const startMs = dateTime(calState.startDate);
+    const endMs = dateTime(calState.endDate);
+    const hoverMs = dateTime(calState.hoverDate);
+
+    let html = '';
+    for (let i = 0; i < 42; i++) {
+      const d = makeLocalDate(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i);
+      const ms = d.getTime();
+      const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const cls = ['cal-day'];
+      if (d.getMonth() !== calState.viewMonth) cls.push('other-month');
+      const dow = d.getDay();
+      if (dow === 0 || dow === 6) cls.push('weekend');
+      if (sameDay(d, todayLocal)) cls.push('today');
+
+      const hasFullRange = calState.startDate && calState.endDate && startMs !== endMs;
+      if (calState.startDate && ms === startMs) {
+        cls.push('selected-start');
+        if (hasFullRange) cls.push('has-range');
+      }
+      if (calState.endDate && ms === endMs) {
+        cls.push('selected-end');
+        if (hasFullRange) cls.push('has-range');
+      }
+      if (hasFullRange && ms > startMs && ms < endMs) {
+        cls.push('in-range');
+      } else if (calState.startDate && !calState.endDate && calState.hoverDate) {
+        const lo = Math.min(startMs, hoverMs);
+        const hi = Math.max(startMs, hoverMs);
+        if (ms > lo && ms < hi) cls.push('in-range-preview');
+      }
+
+      html += `<button type="button" class="${cls.join(' ')}" data-date="${iso}">${d.getDate()}</button>`;
+    }
+    el.calDaysGrid.innerHTML = html;
+
+    el.calDaysGrid.querySelectorAll('.cal-day').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const [yy, mm, dd] = btn.dataset.date.split('-').map(Number);
+        const picked = makeLocalDate(yy, mm - 1, dd);
+
+        if (!calState.startDate || (calState.startDate && calState.endDate)) {
+          calState.startDate = picked;
+          calState.endDate = null;
+          calState.hoverDate = null;
+        } else {
+          if (dateTime(picked) < dateTime(calState.startDate)) {
+            calState.endDate = calState.startDate;
+            calState.startDate = picked;
+          } else {
+            calState.endDate = picked;
+          }
+          calState.hoverDate = null;
+        }
+
+        // Sync directly to input & Bulan dropdown
+        el.fieldJadwal.value = formatIndonesianSchedule(calState.startDate, calState.endDate || calState.startDate);
+        el.fieldBulan.value = String(calState.startDate.getMonth() + 1);
+        if (picked.getMonth() !== calState.viewMonth || picked.getFullYear() !== calState.viewYear) {
+          calState.viewMonth = picked.getMonth();
+          calState.viewYear = picked.getFullYear();
+        }
+        renderCalendar();
+      });
+
+      btn.addEventListener('mouseenter', () => {
+        if (calState.startDate && !calState.endDate) {
+          const [yy, mm, dd] = btn.dataset.date.split('-').map(Number);
+          calState.hoverDate = makeLocalDate(yy, mm - 1, dd);
+          el.calDaysGrid.querySelectorAll('.cal-day').forEach((cell) => {
+            const [cy, cm, cd] = cell.dataset.date.split('-').map(Number);
+            const cms = makeLocalDate(cy, cm - 1, cd).getTime();
+            const lo = Math.min(dateTime(calState.startDate), dateTime(calState.hoverDate));
+            const hi = Math.max(dateTime(calState.startDate), dateTime(calState.hoverDate));
+            cell.classList.toggle('in-range-preview', cms > lo && cms < hi);
+          });
+        }
+      });
+    });
+  }
+
+  function handleRecordSubmit(e) {
+    e.preventDefault();
+    const peserta = Number(el.fieldPeserta.value);
+    const lulus = Number(el.fieldLulus.value);
+    const nama = el.fieldNama.value.trim();
+    const angkatan = el.fieldAngkatan.value.trim();
+    const jadwal = el.fieldJadwal.value.trim();
+
+    if (!nama || !angkatan || !jadwal) {
+      showFormError('Nama pelatihan, angkatan, dan jadwal wajib diisi.');
+      return;
+    }
+    if (!Number.isInteger(peserta) || peserta <= 0) {
+      showFormError('Jumlah peserta harus bilangan bulat lebih dari 0.');
+      return;
+    }
+    if (!Number.isInteger(lulus) || lulus < 0 || lulus > peserta) {
+      showFormError('Jumlah peserta lulus harus antara 0 sampai jumlah peserta.');
+      return;
+    }
+
+    const id = el.fieldId.value;
+    const targetYear = state.years.includes(Number(el.fieldTahun.value))
+      ? Number(el.fieldTahun.value)
+      : state.activeYear;
+    const payload = {
+      tahun: targetYear,
+      satpel: el.fieldSatpel.value,
+      bulan: Number(el.fieldBulan.value),
+      namaPelatihan: nama,
+      angkatan,
+      jadwal,
+      peserta,
+      lulus,
+      keterangan: el.fieldKeterangan.value.trim(),
+      sudahEvaluasi: el.fieldEvaluasi.checked,
+    };
+
+    if (id) {
+      const oldList = getYearRecords(state.activeYear);
+      const idx = oldList.findIndex((r) => r.id === id);
+      if (idx !== -1) {
+        const updated = { ...oldList[idx], ...payload };
+        if (targetYear !== state.activeYear) {
+          oldList.splice(idx, 1);
+          getYearRecords(targetYear).push(updated);
+          state.activeYear = targetYear;
+          try { localStorage.setItem(ACTIVE_YEAR_KEY, String(targetYear)); } catch (err) { /* ignore */ }
+          toast(`Data dipindahkan ke Tahun ${targetYear}.`, 'success');
+        } else {
+          oldList[idx] = updated;
+          toast('Data pelatihan berhasil diperbarui.', 'success');
+        }
+      }
+    } else {
+      getYearRecords(targetYear).push({ id: genId(), no: 0, ...payload });
+      if (targetYear !== state.activeYear) {
+        state.activeYear = targetYear;
+        try { localStorage.setItem(ACTIVE_YEAR_KEY, String(targetYear)); } catch (err) { /* ignore */ }
+      }
+      toast(`Data pelatihan Tahun ${targetYear} berhasil ditambahkan.`, 'success');
+    }
+
+    saveRecords();
+    closeRecordModal();
+    render();
+  }
+
+  function showFormError(msg) {
+    el.recordFormError.textContent = msg;
+    el.recordFormError.classList.add('visible');
+  }
+
+  function promptDelete(id) {
+    const yearAtDelete = state.activeYear;
+    const list = getYearRecords(yearAtDelete);
+    const rec = list.find((r) => r.id === id);
+    if (!rec) return;
+    openConfirm(
+      'Hapus Data Angkatan?',
+      `Anda akan menghapus "${rec.namaPelatihan}" Angkatan ${rec.angkatan} (${fmtNum(rec.peserta)} peserta) dari Tahun ${yearAtDelete}.`,
+      () => {
+        const idx = list.findIndex((r) => r.id === id);
+        if (idx === -1) return;
+        const [removed] = list.splice(idx, 1);
+        saveRecords();
+        render();
+        toast(`"${removed.namaPelatihan}" Angk. ${removed.angkatan} dihapus.`, 'danger', () => {
+          getYearRecords(yearAtDelete).splice(idx, 0, removed);
+          saveRecords();
+          render();
+          toast('Data berhasil dikembalikan.', 'success');
+        });
+      }
+    );
+  }
+
+  function openConfirm(title, message, onConfirm) {
+    el.confirmTitle.textContent = title;
+    el.confirmMessage.textContent = message;
+    confirmCallback = onConfirm;
+    el.confirmModal.classList.add('open');
+  }
+
+  function closeConfirm() {
+    el.confirmModal.classList.remove('open');
+    confirmCallback = null;
+  }
+
+  // ==================== EXPORT & IMPORT ====================
+  function getExportRows() {
+    if (state.view === 'overview') return getYearRecords();
+    return getFilteredRecords();
+  }
+
+  function exportExcel() {
+    const rows = getExportRows();
+    const stats = computeStats(rows);
+    const title = el.printTitle.textContent;
+    const htmlRows = rows
+      .map((r, i) => {
+        const tl = r.peserta - r.lulus;
+        const pct = pctValue(r.lulus, r.peserta).toFixed(2) + '%';
+        return `<tr>
+          <td style="text-align:center">${i + 1}</td>
+          <td>${esc(SATPEL_MAP[r.satpel].name)}</td>
+          <td>${esc(r.namaPelatihan)}</td>
+          <td style="text-align:center">${esc(r.angkatan)}</td>
+          <td>${esc(r.jadwal)}</td>
+          <td style="text-align:center">${esc(MONTH_MAP[r.bulan].name)}</td>
+          <td style="text-align:right">${r.peserta}</td>
+          <td style="text-align:right">${r.lulus}</td>
+          <td style="text-align:right">${tl}</td>
+          <td style="text-align:right">${pct.replace('.', ',')}</td>
+          <td>${esc(r.keterangan)}</td>
+          <td style="text-align:center">${r.sudahEvaluasi ? 'Sudah' : 'Belum'}</td>
+        </tr>`;
+      })
+      .join('');
+
+    const doc = `
+      <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+      <head><meta charset="UTF-8"><style>
+        table { border-collapse: collapse; font-family: Calibri, Arial, sans-serif; font-size: 11pt; }
+        th, td { border: 1px solid #94a3b8; padding: 6px 8px; }
+        th { background: #0f2942; color: #ffffff; font-weight: bold; }
+        .total td { background: #d1fae5; font-weight: bold; }
+        h2 { font-family: Calibri, Arial, sans-serif; margin: 0 0 8px; }
+      </style></head>
+      <body>
+        <h2>${esc(title)}</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>NO</th>
+              <th>SATUAN PELAKSANA</th>
+              <th>NAMA PELATIHAN</th>
+              <th>ANGKATAN</th>
+              <th>JADWAL PELAKSANAAN</th>
+              <th>BULAN</th>
+              <th>JUMLAH PESERTA</th>
+              <th>PESERTA LULUS</th>
+              <th>TIDAK LULUS</th>
+              <th>PERSENTASE KELULUSAN</th>
+              <th>KETERANGAN</th>
+              <th>EVALUASI</th>
+            </tr>
+          </thead>
+          <tbody>${htmlRows}</tbody>
+          <tfoot>
+            <tr class="total">
+              <td colspan="6">TOTAL (${stats.trainings} Jenis Pelatihan · ${stats.angkatan} Angkatan)</td>
+              <td style="text-align:right">${stats.peserta}</td>
+              <td style="text-align:right">${stats.lulus}</td>
+              <td style="text-align:right">${stats.tidakLulus}</td>
+              <td style="text-align:right">${fmtPct(stats.lulus, stats.peserta, 2)}</td>
+              <td colspan="2"></td>
+            </tr>
+          </tfoot>
+        </table>
+      </body></html>
+    `;
+
+    downloadBlob(
+      new Blob(['\ufeff', doc], { type: 'application/vnd.ms-excel;charset=utf-8' }),
+      `rekap-bangkom-jppc-${state.activeYear}-${state.view}.xls`
+    );
+    toast(`File Excel Tahun ${state.activeYear} (.xls) berhasil diunduh.`, 'success');
+  }
+
+  function exportCsv() {
+    const rows = getExportRows();
+    const header = [
+      'no', 'satpel', 'namaPelatihan', 'angkatan', 'jadwal', 'bulan',
+      'peserta', 'lulus', 'tidakLulus', 'persentase', 'keterangan', 'sudahEvaluasi',
+    ];
+    const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = [header.join(';')];
+    rows.forEach((r, i) => {
+      const tl = r.peserta - r.lulus;
+      lines.push(
+        [
+          i + 1,
+          SATPEL_MAP[r.satpel].name,
+          r.namaPelatihan,
+          r.angkatan,
+          r.jadwal,
+          MONTH_MAP[r.bulan].name,
+          r.peserta,
+          r.lulus,
+          tl,
+          fmtPct(r.lulus, r.peserta, 2),
+          r.keterangan,
+          r.sudahEvaluasi ? 'Sudah' : 'Belum',
+        ]
+          .map(csvCell)
+          .join(';')
+      );
+    });
+    downloadBlob(
+      new Blob(['\ufeff', lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }),
+      `rekap-bangkom-jppc-${state.activeYear}-${state.view}.csv`
+    );
+    toast(`File CSV Tahun ${state.activeYear} berhasil diunduh.`, 'success');
+  }
+
+  function exportJson() {
+    const recordsByYear = {};
+    state.years.forEach((yr) => {
+      recordsByYear[yr] = getYearRecords(yr);
+    });
+    const payload = {
+      app: 'BANGKOM JPPC',
+      years: state.years.slice(),
+      exportedAt: new Date().toISOString(),
+      recordsByYear,
+    };
+    downloadBlob(
+      new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' }),
+      `backup-bangkom-jppc-multi-tahun-${new Date().toISOString().slice(0, 10)}.json`
+    );
+    toast(`Backup JSON (${state.years.join(', ')}) berhasil diunduh.`, 'success');
+  }
+
+  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function handleImportFile(file) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const text = String(reader.result || '').replace(/^\ufeff/, '');
+        let imported = [];
+        if (file.name.toLowerCase().endsWith('.json')) {
+          const parsed = JSON.parse(text);
+          if (parsed && typeof parsed === 'object' && parsed.recordsByYear && typeof parsed.recordsByYear === 'object') {
+            const incomingKeys = Object.keys(parsed.recordsByYear)
+              .map(Number)
+              .filter((n) => Number.isInteger(n) && n >= 2000 && n <= 2100)
+              .sort((a, b) => a - b);
+            const summaryParts = [];
+            let totalFound = 0;
+            const cleaned = {};
+            incomingKeys.forEach((yr) => {
+              const arr = Array.isArray(parsed.recordsByYear[yr])
+                ? parsed.recordsByYear[yr].map((r) => normalizeRecord(r, yr)).filter((r) => r.namaPelatihan)
+                : [];
+              cleaned[yr] = arr;
+              totalFound += arr.length;
+              summaryParts.push(`${yr}: ${fmtNum(arr.length)}`);
+            });
+            if (totalFound === 0) throw new Error('Tidak ada baris data yang valid.');
+            openConfirm(
+              'Restore Backup Multi-Tahun?',
+              `Ditemukan data (${summaryParts.join(', ')}) dari "${file.name}". Data tahun terkait akan diperbarui.`,
+              () => {
+                const yearSet = new Set([...state.years, ...incomingKeys]);
+                state.years = Array.from(yearSet).sort((a, b) => a - b);
+                incomingKeys.forEach((yr) => {
+                  state.recordsByYear[yr] = cleaned[yr];
+                });
+                saveYears();
+                saveRecords();
+                populateCalendarSelects();
+                render();
+                toast(`Backup berhasil dipulihkan (${summaryParts.join(', ')}).`, 'success');
+              }
+            );
+            return;
+          }
+          const list = Array.isArray(parsed) ? parsed : parsed.records;
+          if (!Array.isArray(list)) throw new Error('Format JSON tidak valid.');
+          imported = list.map((r) => normalizeRecord(r, state.activeYear)).filter((r) => r.namaPelatihan);
+        } else {
+          imported = parseCsvRecords(text, state.activeYear);
+        }
+        if (imported.length === 0) throw new Error('Tidak ada baris data yang valid.');
+
+        const targetYear = state.activeYear;
+        openConfirm(
+          `Import Data ke Tahun ${targetYear}?`,
+          `Ditemukan ${fmtNum(imported.length)} baris data dari "${file.name}". Data Tahun ${targetYear} akan diganti dengan data yang diimport (tahun lain tidak berubah).`,
+          () => {
+            state.recordsByYear[targetYear] = imported;
+            saveRecords();
+            render();
+            toast(`${fmtNum(imported.length)} data berhasil diimport ke Tahun ${targetYear}.`, 'success');
+          }
+        );
+      } catch (err) {
+        toast(`Gagal import: ${err.message}`, 'danger');
+      }
+    };
+    reader.readAsText(file, 'utf-8');
+  }
+
+  function parseCsvRecords(text, targetYear = state.activeYear) {
+    const lines = text.split(/\r?\n/).filter((l) => l.trim());
+    if (lines.length < 2) return [];
+    const sep = lines[0].includes(';') ? ';' : ',';
+    const splitLine = (line) => {
+      const out = [];
+      let cur = '';
+      let inQ = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+          if (inQ && line[i + 1] === '"') { cur += '"'; i++; }
+          else inQ = !inQ;
+        } else if (ch === sep && !inQ) {
+          out.push(cur.trim());
+          cur = '';
+        } else {
+          cur += ch;
+        }
+      }
+      out.push(cur.trim());
+      return out;
+    };
+    const headers = splitLine(lines[0]).map((h) => h.toLowerCase());
+    const idx = (names) => headers.findIndex((h) => names.some((n) => h.includes(n)));
+    const iSatpel = idx(['satpel', 'satuan']);
+    const iNama = idx(['namapelatihan', 'nama']);
+    const iAngk = idx(['angkatan']);
+    const iJadwal = idx(['jadwal']);
+    const iBulan = idx(['bulan']);
+    const iPeserta = idx(['peserta']);
+    const iLulus = idx(['lulus']);
+    const iKet = idx(['ket']);
+    const iEval = idx(['eval']);
+
+    const monthNameToId = (val) => {
+      const n = Number(val);
+      if (n >= 1 && n <= 12) return n;
+      return inferMonth(val);
+    };
+
+    const records = [];
+    for (let i = 1; i < lines.length; i++) {
+      const cols = splitLine(lines[i]);
+      const nama = iNama >= 0 ? cols[iNama] : '';
+      if (!nama) continue;
+      const satpelRaw = (iSatpel >= 0 ? cols[iSatpel] : '').toLowerCase();
+      const satpel = satpelRaw.includes('sosial') || satpelRaw.includes('kultural')
+        ? 'sosial_kultural'
+        : 'pemerintahan_teknis';
+      const jadwal = iJadwal >= 0 ? cols[iJadwal] : '';
+      records.push(
+        normalizeRecord(
+          {
+            tahun: targetYear,
+            satpel,
+            namaPelatihan: nama,
+            angkatan: iAngk >= 0 ? cols[iAngk] : '',
+            jadwal,
+            bulan: iBulan >= 0 ? monthNameToId(cols[iBulan]) : inferMonth(jadwal),
+            peserta: iPeserta >= 0 ? Number(cols[iPeserta]) : 0,
+            lulus: iLulus >= 0 ? Number(cols[iLulus]) : 0,
+            keterangan: iKet >= 0 ? cols[iKet] : '',
+            sudahEvaluasi: iEval >= 0 ? /sudah|ya|true|1/i.test(cols[iEval]) : false,
+          },
+          targetYear
+        )
+      );
+    }
+    return records;
+  }
+
+  // ==================== INIT ====================
+  function init() {
+    // Populate month dropdown inside modal
+    el.fieldBulan.innerHTML = META.months
+      .map((m) => `<option value="${m.id}">${m.name}</option>`)
+      .join('');
+    populateCalendarSelects();
+
+    // Interactive Calendar Picker events
+    el.btnToggleCalendar.addEventListener('click', () => {
+      if (calState.open) closeCalendarPanel();
+      else openCalendarPanel();
+    });
+    el.calPrevMonth.addEventListener('click', () => {
+      calState.viewMonth--;
+      if (calState.viewMonth < 0) {
+        calState.viewMonth = 11;
+        calState.viewYear--;
+      }
+      renderCalendar();
+    });
+    el.calNextMonth.addEventListener('click', () => {
+      calState.viewMonth++;
+      if (calState.viewMonth > 11) {
+        calState.viewMonth = 0;
+        calState.viewYear++;
+      }
+      renderCalendar();
+    });
+    el.calMonthSelect.addEventListener('change', (e) => {
+      calState.viewMonth = Number(e.target.value);
+      renderCalendar();
+    });
+    el.calYearSelect.addEventListener('change', (e) => {
+      calState.viewYear = Number(e.target.value);
+      renderCalendar();
+    });
+    el.calClearBtn.addEventListener('click', () => {
+      calState.startDate = null;
+      calState.endDate = null;
+      calState.hoverDate = null;
+      el.fieldJadwal.value = '';
+      renderCalendar();
+    });
+    el.calTodayBtn.addEventListener('click', () => {
+      const now = new Date();
+      calState.viewYear = now.getFullYear();
+      calState.viewMonth = now.getMonth();
+      renderCalendar();
+    });
+    el.calDoneBtn.addEventListener('click', closeCalendarPanel);
+    el.calDaysGrid.addEventListener('mouseleave', () => {
+      if (calState.startDate && !calState.endDate) {
+        calState.hoverDate = null;
+        el.calDaysGrid.querySelectorAll('.in-range-preview').forEach((cell) => cell.classList.remove('in-range-preview'));
+      }
+    });
+
+    // Add custom year triggers & modal events
+    document.getElementById('btnAddYearSidebar').addEventListener('click', openYearModal);
+    document.getElementById('btnAddYearTopbar').addEventListener('click', openYearModal);
+    document.getElementById('btnAddYearMenu').addEventListener('click', openYearModal);
+    document.getElementById('btnDeleteYear').addEventListener('click', promptDeleteActiveYear);
+    document.getElementById('closeYearModal').addEventListener('click', closeYearModal);
+    document.getElementById('cancelYearModal').addEventListener('click', closeYearModal);
+    el.yearModal.addEventListener('click', (e) => {
+      if (e.target === el.yearModal) closeYearModal();
+    });
+    el.yearForm.addEventListener('submit', handleYearSubmit);
+
+    // Sidebar nav
+    document.querySelectorAll('.nav-item[data-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.view = btn.dataset.view;
+        state.sortKey = 'default';
+        state.sortDir = 'asc';
+        if (btn.dataset.view !== 'grouped') state.tableMode = 'angkatan';
+        el.sidebar.classList.remove('open');
+        el.sidebarBackdrop.classList.remove('open');
+        render();
+      });
+    });
+
+    // Mobile drawer
+    el.menuBtn.addEventListener('click', () => {
+      el.sidebar.classList.add('open');
+      el.sidebarBackdrop.classList.add('open');
+    });
+    el.sidebarBackdrop.addEventListener('click', () => {
+      el.sidebar.classList.remove('open');
+      el.sidebarBackdrop.classList.remove('open');
+    });
+
+    // Topbar buttons
+    document.getElementById('btnAdd').addEventListener('click', () => openRecordModal(null));
+    document.getElementById('btnExportExcel').addEventListener('click', exportExcel);
+    document.getElementById('btnPrint').addEventListener('click', () => window.print());
+
+    // Dropdown menu
+    document.getElementById('btnDataMenu').addEventListener('click', (e) => {
+      e.stopPropagation();
+      el.dataMenuDropdown.classList.toggle('open');
+    });
+    document.addEventListener('click', () => el.dataMenuDropdown.classList.remove('open'));
+
+    document.getElementById('btnExportCsv').addEventListener('click', exportCsv);
+    document.getElementById('btnExportJson').addEventListener('click', exportJson);
+    document.getElementById('btnImportTrigger').addEventListener('click', () => el.importFileInput.click());
+    el.importFileInput.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (file) handleImportFile(file);
+      e.target.value = '';
+    });
+
+    document.getElementById('btnResetData').addEventListener('click', () => {
+      const y = state.activeYear;
+      const is2026 = y === 2026;
+      openConfirm(
+        is2026 ? 'Reset Data Tahun 2026?' : `Kosongkan Data Tahun ${y}?`,
+        is2026
+          ? 'Semua perubahan manual Tahun 2026 akan dikembalikan ke data awal Excel (13 Oktober 2026). Data Tahun 2027 tidak akan berubah.'
+          : `Semua data pada Tahun ${y} akan dihapus dan kembali kosong. Data Tahun 2026 tidak akan berubah.`,
+        () => {
+          state.recordsByYear[y] = is2026
+            ? (window.INITIAL_TRAINING_DATA_BY_YEAR?.[2026] || window.INITIAL_TRAINING_DATA || []).map((r) =>
+                normalizeRecord(r, 2026)
+              )
+            : [];
+          if (is2026) {
+            state.noticeDismissed = false;
+            localStorage.removeItem(NOTICE_KEY);
+          }
+          saveRecords();
+          render();
+          toast(
+            is2026
+              ? 'Data Tahun 2026 dikembalikan ke snapshot awal Excel.'
+              : `Data Tahun ${y} telah dikosongkan.`,
+            'success'
+          );
+        }
+      );
+    });
+
+    // Record modal events
+    document.getElementById('closeRecordModal').addEventListener('click', closeRecordModal);
+    document.getElementById('cancelRecordModal').addEventListener('click', closeRecordModal);
+    el.recordModal.addEventListener('click', (e) => {
+      if (e.target === el.recordModal) closeRecordModal();
+    });
+    el.fieldPeserta.addEventListener('input', updateFormPreview);
+    el.fieldLulus.addEventListener('input', updateFormPreview);
+    el.fieldJadwal.addEventListener('change', () => {
+      if (!el.fieldId.value && el.fieldJadwal.value.trim()) {
+        el.fieldBulan.value = String(inferMonth(el.fieldJadwal.value));
+      }
+    });
+    el.recordForm.addEventListener('submit', handleRecordSubmit);
+
+    // Confirm modal events
+    document.getElementById('closeConfirmModal').addEventListener('click', closeConfirm);
+    document.getElementById('cancelConfirmModal').addEventListener('click', closeConfirm);
+    el.confirmModal.addEventListener('click', (e) => {
+      if (e.target === el.confirmModal) closeConfirm();
+    });
+    el.okConfirmModal.addEventListener('click', () => {
+      const cb = confirmCallback;
+      closeConfirm();
+      if (cb) cb();
+    });
+
+    // Escape key closes modals
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (calState.open) {
+          closeCalendarPanel();
+          return;
+        }
+        closeRecordModal();
+        closeYearModal();
+        closeConfirm();
+        el.dataMenuDropdown.classList.remove('open');
+      }
+    });
+
+    const hasSaved = Boolean(localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY));
+    const activeCount = getYearRecords().length;
+    el.storageStatus.textContent = hasSaved
+      ? `Data tersimpan (${state.years.map((yr) => `${yr}: ${getYearRecords(yr).length}`).join(' · ')})`
+      : `TA ${state.activeYear}: ${activeCount} angkatan (Excel ${META.snapshotLabel})`;
+
+    render();
+  }
+
+  init();
+})();
