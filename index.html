@@ -82,7 +82,10 @@
 
       <div class="sidebar-footer">
         <div class="snapshot-card">
-          <strong>Status Penyimpanan</strong>
+          <div class="sync-status-row">
+            <strong>Status Penyimpanan</strong>
+            <span class="sync-pill connecting" id="cloudSyncBadge">Menghubungkan...</span>
+          </div>
           <span id="storageStatus">Tersimpan otomatis di browser</span>
         </div>
       </div>
@@ -666,6 +669,8 @@
   <div class="chart-tooltip" id="chartTooltip"></div>
   <div class="toast-container" id="toastContainer"></div>
 
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <script src="data.js"></script>
   <script src="app.js"></script>
 </body>

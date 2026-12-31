@@ -13,6 +13,14 @@
   const DEFAULT_ADMIN_USER = 'admin';
   // SHA-256("jppc2026") — password default awal, bisa diubah dari menu Ubah Password Admin
   const DEFAULT_ADMIN_PASS_HASH = '6906b60dbfb4d77aa31332fdd53fcefb437feabe9414b850ab5019be2c219a46';
+  const FIREBASE_CONFIG = {
+    apiKey: 'AIzaSyAbCm68nv2jAIejW6uYU6_VaJrWZ15N2hM',
+    authDomain: 'bangkom-dan-kegiatan-jppc.firebaseapp.com',
+    projectId: 'bangkom-dan-kegiatan-jppc',
+    storageBucket: 'bangkom-dan-kegiatan-jppc.firebasestorage.app',
+    messagingSenderId: '423673611217',
+    appId: '1:423673611217:web:1d2858d39e1dcfa531d6f0',
+  };
   const META = window.BANGKOM_META;
   const DEFAULT_YEARS = Array.isArray(META.years) && META.years.length ? META.years : [2026, 2027];
 
@@ -200,6 +208,7 @@
 
   function saveAuthAccounts(list) {
     localStorage.setItem(AUTH_ACCOUNTS_KEY, JSON.stringify(list));
+    scheduleCloudPush();
   }
 
   function loadAuthSession() {
@@ -561,6 +570,7 @@
   function saveWeeklyRecords() {
     try {
       localStorage.setItem(WEEKLY_STORAGE_KEY, JSON.stringify(state.weeklyByYear));
+      scheduleCloudPush();
     } catch (e) { /* ignore */ }
   }
 
@@ -576,6 +586,7 @@
     printDate: document.getElementById('printDate'),
     viewRoot: document.getElementById('viewRoot'),
     storageStatus: document.getElementById('storageStatus'),
+    cloudSyncBadge: document.getElementById('cloudSyncBadge'),
     tooltip: document.getElementById('chartTooltip'),
     toastContainer: document.getElementById('toastContainer'),
     dataMenuDropdown: document.getElementById('dataMenuDropdown'),
@@ -729,6 +740,7 @@
   function saveYears() {
     try {
       localStorage.setItem(YEARS_KEY, JSON.stringify(state.years));
+      scheduleCloudPush();
     } catch (e) { /* ignore */ }
   }
 
@@ -784,8 +796,148 @@
       const timeStr = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
       const activeCount = getYearRecords().length;
       el.storageStatus.textContent = `TA ${state.activeYear} disimpan ${timeStr} (${activeCount} angkatan)`;
+      scheduleCloudPush();
     } catch (e) {
       el.storageStatus.textContent = 'Gagal menyimpan lokal';
+    }
+  }
+
+  // ==================== FIREBASE REAL-TIME CLOUD SYNC ====================
+  let cloudDocRef = null;
+  let cloudPushTimer = null;
+  let isApplyingRemote = false;
+  let cloudReady = false;
+
+  function setCloudBadge(mode, label, title = '') {
+    if (!el.cloudSyncBadge) return;
+    el.cloudSyncBadge.className = `sync-pill ${mode}`;
+    el.cloudSyncBadge.textContent = label;
+    el.cloudSyncBadge.title = title || label;
+  }
+
+  function buildCloudPayload() {
+    return {
+      years: state.years.slice(),
+      recordsByYear: state.recordsByYear,
+      weeklyByYear: state.weeklyByYear,
+      accounts: loadAuthAccounts(),
+      updatedAt: new Date().toISOString(),
+      updatedBy: state.session?.username || 'system',
+    };
+  }
+
+  function scheduleCloudPush() {
+    if (isApplyingRemote || !cloudDocRef || !cloudReady) return;
+    clearTimeout(cloudPushTimer);
+    cloudPushTimer = setTimeout(() => {
+      pushCloudState();
+    }, 150);
+  }
+
+  function pushCloudState() {
+    if (!cloudDocRef) return;
+    setCloudBadge('connecting', 'Menyimpan...', 'Mengirim perubahan ke server cloud');
+    const payload = buildCloudPayload();
+    cloudDocRef
+      .set(payload)
+      .then(() => {
+        const timeStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+        setCloudBadge('online', 'Real-Time', `Tersinkron ke Firebase Cloud pukul ${timeStr}`);
+      })
+      .catch((err) => {
+        console.warn('Cloud push gagal:', err);
+        setCloudBadge('offline', 'Lokal Only', `Gagal sinkron ke Cloud: ${err.message}`);
+      });
+  }
+
+  function applyRemoteState(data) {
+    if (!data || typeof data !== 'object') return;
+    isApplyingRemote = true;
+    try {
+      if (Array.isArray(data.years) && data.years.length > 0) {
+        const validYears = data.years
+          .map(Number)
+          .filter((n) => Number.isInteger(n) && n >= 2000 && n <= 2100);
+        if (validYears.length > 0) {
+          state.years = Array.from(new Set(validYears)).sort((a, b) => a - b);
+          localStorage.setItem(YEARS_KEY, JSON.stringify(state.years));
+          if (!state.years.includes(state.activeYear)) {
+            state.activeYear = state.years[0];
+          }
+        }
+      }
+
+      if (data.recordsByYear && typeof data.recordsByYear === 'object') {
+        const nextRecords = {};
+        state.years.forEach((yr) => {
+          const arr = data.recordsByYear[yr] || data.recordsByYear[String(yr)];
+          nextRecords[yr] = Array.isArray(arr) ? arr.map((r) => normalizeRecord(r, yr)) : [];
+        });
+        state.recordsByYear = nextRecords;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state.recordsByYear));
+      }
+
+      if (data.weeklyByYear && typeof data.weeklyByYear === 'object') {
+        const nextWeekly = {};
+        state.years.forEach((yr) => {
+          const arr = data.weeklyByYear[yr] || data.weeklyByYear[String(yr)];
+          nextWeekly[yr] = Array.isArray(arr) ? arr.map((r) => normalizeWeeklyRecord(r, yr)) : [];
+        });
+        state.weeklyByYear = nextWeekly;
+        localStorage.setItem(WEEKLY_STORAGE_KEY, JSON.stringify(state.weeklyByYear));
+      }
+
+      if (Array.isArray(data.accounts) && data.accounts.length > 0) {
+        localStorage.setItem(AUTH_ACCOUNTS_KEY, JSON.stringify(data.accounts));
+        if (el.accountsModal?.classList.contains('open')) {
+          renderAccountList();
+        }
+      }
+
+      populateCalendarSelects();
+      render();
+    } finally {
+      isApplyingRemote = false;
+    }
+  }
+
+  function initCloudSync() {
+    if (typeof window.firebase === 'undefined' || !window.firebase.firestore) {
+      setCloudBadge('offline', 'Offline', 'SDK Firebase tidak termuat (mode lokal)');
+      return;
+    }
+    try {
+      const app = window.firebase.apps.length
+        ? window.firebase.app()
+        : window.firebase.initializeApp(FIREBASE_CONFIG);
+      const db = app.firestore();
+      cloudDocRef = db.collection('bangkom_jppc').doc('shared_state');
+
+      setCloudBadge('connecting', 'Menyambungkan...', 'Menghubungkan ke Firebase Firestore');
+      cloudDocRef.onSnapshot(
+        (doc) => {
+          cloudReady = true;
+          if (!doc.exists) {
+            // Seed awal ke Firestore dari data lokal saat ini
+            pushCloudState();
+            return;
+          }
+          const data = doc.data();
+          const timeStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+          setCloudBadge('online', 'Real-Time', `Terhubung Real-Time (update ${timeStr})`);
+          if (!doc.metadata.hasPendingWrites) {
+            applyRemoteState(data);
+          }
+        },
+        (err) => {
+          cloudReady = false;
+          console.warn('Firestore snapshot error:', err);
+          setCloudBadge('offline', 'Cloud Nonaktif', `Periksa Firestore / Rules: ${err.message}`);
+        }
+      );
+    } catch (err) {
+      console.warn('Inisialisasi Firebase gagal:', err);
+      setCloudBadge('offline', 'Lokal Only', err.message);
     }
   }
 
@@ -4146,6 +4298,7 @@
       : `TA ${state.activeYear}: ${activeCount} angkatan (Excel ${META.snapshotLabel})`;
 
     render();
+    initCloudSync();
   }
 
   init();
