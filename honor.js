@@ -1833,6 +1833,10 @@
   }
 
   function openRevisionModal(item, type, docDef, onDone) {
+    if (item.status === 'draft' && !item.submittedAt) {
+      deps.toast('Pengajuan masih berstatus Draft. Tunggu Satpel mengajukan ke Bendahara terlebih dahulu.', 'warning');
+      return;
+    }
     openModal(`
       <div class="modal modal-sm">
         <div class="modal-header">
@@ -2095,6 +2099,10 @@
   }
 
   function verifySingleDoc(item, type, docDef) {
+    if (item.status === 'draft' && !item.submittedAt) {
+      deps.toast('Pengajuan masih berstatus Draft. Tunggu Satpel mengajukan ke Bendahara terlebih dahulu.', 'warning');
+      return;
+    }
     const entry = getDocEntry(item, docDef.key);
     if (!isDocUploaded(entry)) {
       deps.toast('Dokumen belum diunggah.', 'warning');
@@ -3030,8 +3038,10 @@
     const reqComplete = allRequiredUploaded(item, type);
     const reqVerified = allRequiredVerified(item, type);
     const isLunas = item.status === 'lunas' && item.pembayaran?.buktiTransfer;
+    const isDraft = item.status === 'draft' && !item.submittedAt;
     const canSatpelEdit = (access.isSatpel || access.isAdmin) && !isLunas;
     const canVerify = access.isBendahara || access.isAdmin;
+    const canVerifyDocs = canVerify && !isLunas && !isDraft;
 
     const infoHtml = type === 'narasumber' ? `
       <div class="h-info-grid">
@@ -3111,6 +3121,13 @@
             ` : ''}
           </div>
         </div>
+      ` : (isDraft && canVerify ? `
+        <div class="h-payment-banner pending">
+          <div>
+            <strong>Pengajuan Masih Berstatus Draft</strong>
+            <p>Satpel belum menekan tombol <strong>Ajukan ke Bendahara</strong>. Dokumen belum dapat diverifikasi atau direvisi sebelum diajukan oleh Satpel.</p>
+          </div>
+        </div>
       ` : (item.status === 'siap_bayar' ? `
         <div class="h-payment-banner pending">
           <div>
@@ -3118,7 +3135,7 @@
             <p>${canVerify ? 'Silakan klik tombol "Lanjutkan & Proses Pembayaran" untuk mengunggah bukti transfer.' : 'Sedang menunggu proses transfer dari Bendahara.'}</p>
           </div>
         </div>
-      ` : '')}
+      ` : ''))}
 
       <div class="h-card">
         <div class="h-card-head"><h3>Ringkasan Informasi ${type === 'narasumber' ? 'Honor Narasumber' : 'Makan & Minum'}</h3></div>
@@ -3166,7 +3183,7 @@
                           ${docStatus === 'perlu_revisi' ? 'Upload Ulang / Perbaiki' : (uploaded ? (d.multiple ? '+ Tambah Foto' : 'Ganti File') : 'Upload File')}
                         </button>
                       ` : ''}
-                      ${canVerify && uploaded && !isLunas ? `
+                      ${canVerifyDocs && uploaded ? `
                         <button type="button" class="btn btn-sm btn-success" data-verify-doc="${esc(d.key)}" ${docStatus === 'terverifikasi' ? 'disabled' : ''}>Verifikasi</button>
                         <button type="button" class="btn btn-sm" style="color:var(--danger);border-color:var(--danger-border)" data-revisi-doc="${esc(d.key)}">Revisi</button>
                       ` : ''}
