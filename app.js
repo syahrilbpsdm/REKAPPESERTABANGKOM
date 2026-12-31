@@ -2769,6 +2769,15 @@
     const showSatpelFilter = ['all', 'grouped', 'tidak_lulus'].includes(state.view);
     const showStatusFilter = state.view !== 'tidak_lulus';
     const isGroupedMode = state.view === 'grouped' || state.tableMode === 'pelatihan';
+    const showAnnualTargetCard = ['all', 'grouped'].includes(state.view);
+    let annualTargetHtml = '';
+    if (showAnnualTargetCard) {
+      const activeRows = getYearRecords();
+      const allYearStats = computeStats(activeRows);
+      const ptYearStats = computeStats(activeRows.filter((r) => r.satpel === 'pemerintahan_teknis'));
+      const skYearStats = computeStats(activeRows.filter((r) => r.satpel === 'sosial_kultural'));
+      annualTargetHtml = renderAnnualTargetCard(allYearStats, ptYearStats, skYearStats);
+    }
 
     el.viewRoot.innerHTML = `
       ${
@@ -2783,6 +2792,7 @@
           : ''
       }
       ${renderKpiStrip(stats, false)}
+      ${annualTargetHtml}
 
       <section class="card">
         <div class="toolbar no-print">
@@ -3134,6 +3144,7 @@
 
   function bindTableControls(filteredRows) {
     document.getElementById('btnBannerLogin')?.addEventListener('click', () => openLoginModal());
+    document.getElementById('btnEditAnnualTarget')?.addEventListener('click', openAnnualTargetModal);
     const searchInput = document.getElementById('searchInput');
     if (searchInput) {
       let timer;
