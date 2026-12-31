@@ -609,6 +609,7 @@
       waktu: String(r.waktu || '').trim(),
       lokasi: String(r.lokasi || '').trim(),
       peserta: pesertaRaw,
+      linkedRecordId: r.linkedRecordId || null,
     };
   }
 
@@ -719,6 +720,7 @@
     fieldNama: document.getElementById('fieldNama'),
     fieldAngkatan: document.getElementById('fieldAngkatan'),
     fieldJadwal: document.getElementById('fieldJadwal'),
+    fieldLokasi: document.getElementById('fieldLokasi'),
     fieldPeserta: document.getElementById('fieldPeserta'),
     fieldLulus: document.getElementById('fieldLulus'),
     fieldTarget: document.getElementById('fieldTarget'),
@@ -1146,6 +1148,7 @@
       namaPelatihan: String(r.namaPelatihan || '').trim(),
       angkatan: String(r.angkatan ?? '').trim(),
       jadwal: String(r.jadwal || '').trim(),
+      lokasi: String(r.lokasi || '').trim(),
       bulan,
       triwulan,
       peserta,
@@ -2487,14 +2490,13 @@
 
     const satpelCardsHtml = WEEKLY_SATPEL.map((s) => {
       const sub = filtered.filter((r) => r.satpel === s.id);
-      const pesertaSum = sub.reduce((acc, r) => acc + (r.peserta || 0), 0);
       const activeCard = state.wSatpel === s.id;
       return `
         <div class="weekly-satpel-card" data-wsatpel-card="${s.id}" style="border-left-color:${s.color};${activeCard ? `background:${s.bg};border-color:${s.border}` : ''}">
           <div class="w-title">${esc(s.name)}</div>
           <div class="w-nums">
             <strong class="tabular">${fmtNum(sub.length)}</strong>
-            <span>kegiatan${pesertaSum > 0 ? ` · ${fmtNum(pesertaSum)} peserta` : ''}</span>
+            <span>kegiatan</span>
           </div>
         </div>
       `;
@@ -2555,7 +2557,6 @@
         });
       });
 
-      const totalPeserta = filtered.reduce((acc, r) => acc + (r.peserta || 0), 0);
       tableBodyHtml = `
         <table class="data-table">
           <thead>
@@ -2571,13 +2572,6 @@
             </tr>
           </thead>
           <tbody>${tbody}</tbody>
-          <tfoot>
-            <tr>
-              <td colspan="6">TOTAL (${fmtNum(filtered.length)} Kegiatan Terjadwal)</td>
-              <td class="center tabular">${fmtNum(totalPeserta)}</td>
-              ${authed ? '<td class="no-print"></td>' : ''}
-            </tr>
-          </tfoot>
         </table>
       `;
     } else {
@@ -2615,7 +2609,6 @@
         })
         .join('');
 
-      const totalPeserta = filtered.reduce((acc, r) => acc + (r.peserta || 0), 0);
       tableBodyHtml = `
         <table class="data-table">
           <thead>
@@ -2631,13 +2624,6 @@
             </tr>
           </thead>
           <tbody>${tbody}</tbody>
-          <tfoot>
-            <tr>
-              <td colspan="6">TOTAL (${fmtNum(filtered.length)} Kegiatan Terjadwal)</td>
-              <td class="center tabular">${fmtNum(totalPeserta)}</td>
-              ${authed ? '<td class="no-print"></td>' : ''}
-            </tr>
-          </tfoot>
         </table>
       `;
     }
@@ -2691,6 +2677,7 @@
             <button type="button" data-wmode="grouped" class="${state.wGroupBySatpel ? 'active' : ''}">Grup Satpel</button>
             <button type="button" data-wmode="flat" class="${!state.wGroupBySatpel ? 'active' : ''}">Tabel Biasa</button>
           </div>
+          ${authed ? `<button type="button" class="btn btn-sm" id="btnSyncWeeklyFromTraining" title="Tarik seluruh data pelatihan tahun ${state.activeYear} ke Jadwal Mingguan UPT">Sinkronkan dari Pelatihan</button>` : ''}
         </div>
 
         <div class="info-bar">
@@ -2708,6 +2695,16 @@
 
     // Bind weekly controls
     document.getElementById('btnBannerLogin')?.addEventListener('click', () => openLoginModal());
+    document.getElementById('btnSyncWeeklyFromTraining')?.addEventListener('click', () => {
+      const records = getYearRecords(state.activeYear);
+      if (!records.length) {
+        toast(`Belum ada data pelatihan pada Tahun ${state.activeYear}.`, 'warning');
+        return;
+      }
+      records.forEach((rec) => syncWeeklyFromTrainingRecord(rec));
+      render();
+      toast(`${fmtNum(records.length)} data pelatihan Tahun ${state.activeYear} disinkronkan ke Jadwal Mingguan UPT.`, 'success');
+    });
     el.viewRoot.querySelectorAll('.weekly-satpel-card[data-wsatpel-card]').forEach((card) => {
       card.addEventListener('click', () => {
         const sid = card.dataset.wsatpelCard;
@@ -3539,6 +3536,7 @@
       el.fieldNama.value = rec.namaPelatihan;
       el.fieldAngkatan.value = rec.angkatan;
       el.fieldJadwal.value = rec.jadwal;
+      if (el.fieldLokasi) el.fieldLokasi.value = rec.lokasi || '';
       el.fieldPeserta.value = rec.peserta;
       el.fieldLulus.value = rec.lulus;
       el.fieldTarget.value = rec.targetTahunan > 0 ? rec.targetTahunan : '';
@@ -3559,6 +3557,7 @@
           : new Date().getMonth() + 1;
       el.fieldBulan.value = String(defaultMonth);
       el.fieldTriwulan.value = String(quarterOfMonth(defaultMonth));
+      if (el.fieldLokasi) el.fieldLokasi.value = '';
       el.fieldPeserta.value = 30;
       el.fieldLulus.value = 30;
       el.fieldTarget.value = 30;
@@ -3640,8 +3639,9 @@
     const s = String(text || '').trim();
     if (!s) return { startDate: null, endDate: null };
     const monthRe = '(Januari|Februari|Maret|April|Mei|Juni|Juli|Agustus|September|Oktober|November|Novemer|Desember|Jan|Feb|Mar|Apr|Jun|Jul|Agu|Ags|Sep|Okt|Nov|Des)';
+    const sepRe = '(?:s\\.d\\.?|sd|sampai|-|–|—)';
     // 1. "28 Desember 2026 s.d. 3 Januari 2027"
-    const reFull = new RegExp(`(\\d{1,2})\\s+${monthRe}\\s+(\\d{4})\\s*(?:s\\.d\\.?|sd|-)\\s*(\\d{1,2})\\s+${monthRe}\\s+(\\d{4})`, 'i');
+    const reFull = new RegExp(`(\\d{1,2})\\s+${monthRe}\\s+(\\d{4})\\s*${sepRe}\\s*(\\d{1,2})\\s+${monthRe}\\s+(\\d{4})`, 'i');
     let m = s.match(reFull);
     if (m) {
       const m1 = monthIdFromIndoName(m[2]);
@@ -3654,7 +3654,7 @@
       }
     }
     // 2. "27 April s.d. 5 Mei 2026" (optional year)
-    const reDiffMonth = new RegExp(`(\\d{1,2})\\s+${monthRe}\\s*(?:s\\.d\\.?|sd|-)\\s*(\\d{1,2})\\s+${monthRe}(?:\\s+(\\d{4}))?`, 'i');
+    const reDiffMonth = new RegExp(`(\\d{1,2})\\s+${monthRe}\\s*${sepRe}\\s*(\\d{1,2})\\s+${monthRe}(?:\\s+(\\d{4}))?`, 'i');
     m = s.match(reDiffMonth);
     if (m) {
       const m1 = monthIdFromIndoName(m[2]);
@@ -3668,7 +3668,7 @@
       }
     }
     // 3. "3 s.d. 5 Februari 2026" (optional year)
-    const reSameMonth = new RegExp(`(\\d{1,2})\\s*(?:s\\.d\\.?|sd|-)\\s*(\\d{1,2})\\s+${monthRe}(?:\\s+(\\d{4}))?`, 'i');
+    const reSameMonth = new RegExp(`(\\d{1,2})\\s*${sepRe}\\s*(\\d{1,2})\\s+${monthRe}(?:\\s+(\\d{4}))?`, 'i');
     m = s.match(reSameMonth);
     if (m) {
       const m1 = monthIdFromIndoName(m[3]);
@@ -4030,6 +4030,78 @@
     });
   }
 
+  function syncWeeklyFromTrainingRecord(record) {
+    if (!record || !record.id) return;
+    // Remove previous auto-synced weekly entries for this training record
+    Object.keys(state.weeklyByYear).forEach((yr) => {
+      if (Array.isArray(state.weeklyByYear[yr])) {
+        state.weeklyByYear[yr] = state.weeklyByYear[yr].filter((w) => w.linkedRecordId !== record.id);
+      }
+    });
+
+    const angStr = /^angkatan\b/i.test(String(record.angkatan || '').trim())
+      ? String(record.angkatan).trim()
+      : `Angkatan ${String(record.angkatan || '').trim()}`;
+    const namaKegiatan = `${record.namaPelatihan} (${angStr})`;
+    const lokasi = record.lokasi || '-';
+    const { startDate, endDate } = parseScheduleText(record.jadwal, record.tahun);
+
+    const buckets = new Map();
+    if (startDate && endDate && dateTime(endDate) >= dateTime(startDate)) {
+      const totalDays = Math.min(180, Math.round((dateTime(endDate) - dateTime(startDate)) / 86400000) + 1);
+      for (let i = 0; i < totalDays; i++) {
+        const d = makeLocalDate(startDate.getFullYear(), startDate.getMonth(), startDate.getDate() + i);
+        const yr = d.getFullYear();
+        const mo = d.getMonth() + 1;
+        const wk = Math.min(5, Math.floor((d.getDate() - 1) / 7) + 1);
+        const key = `${yr}-${mo}-${wk}`;
+        if (!buckets.has(key)) {
+          buckets.set(key, { tahun: yr, bulan: mo, minggu: wk, start: d, end: d });
+        } else {
+          buckets.get(key).end = d;
+        }
+      }
+    }
+
+    if (buckets.size === 0) {
+      const yr = Number(record.tahun) || state.activeYear;
+      const mo = Number(record.bulan) || 1;
+      getWeeklyRecords(yr).push(
+        normalizeWeeklyRecord({
+          tahun: yr,
+          satpel: record.satpel,
+          bulan: mo,
+          minggu: 1,
+          namaKegiatan,
+          tanggal: record.jadwal,
+          waktu: '07.30 – 16.15 WIB',
+          lokasi,
+          peserta: record.peserta,
+          linkedRecordId: record.id,
+        }, yr)
+      );
+    } else {
+      buckets.forEach((b) => {
+        getWeeklyRecords(b.tahun).push(
+          normalizeWeeklyRecord({
+            tahun: b.tahun,
+            satpel: record.satpel,
+            bulan: b.bulan,
+            minggu: b.minggu,
+            namaKegiatan,
+            tanggal: formatIndonesianSchedule(b.start, b.end),
+            waktu: '07.30 – 16.15 WIB',
+            lokasi,
+            peserta: record.peserta,
+            linkedRecordId: record.id,
+          }, b.tahun)
+        );
+      });
+    }
+
+    saveWeeklyRecords();
+  }
+
   function handleRecordSubmit(e) {
     e.preventDefault();
     const peserta = Number(el.fieldPeserta.value);
@@ -4065,6 +4137,7 @@
       namaPelatihan: nama,
       angkatan,
       jadwal,
+      lokasi: el.fieldLokasi ? el.fieldLokasi.value.trim() : '',
       peserta,
       lulus,
       targetTahunan,
@@ -4097,7 +4170,7 @@
         state.activeYear = targetYear;
         try { localStorage.setItem(ACTIVE_YEAR_KEY, String(targetYear)); } catch (err) { /* ignore */ }
       }
-      toast(`Data pelatihan Tahun ${targetYear} berhasil ditambahkan & disinkronkan ke Administrasi Anggaran Bangkom.`, 'success');
+      toast(`Data pelatihan Tahun ${targetYear} berhasil ditambahkan & disinkronkan ke Anggaran Bangkom serta Jadwal Mingguan UPT.`, 'success');
     }
 
     if (savedRecord && window.HonorModule && typeof window.HonorModule.syncFromTrainingRecord === 'function') {
@@ -4109,6 +4182,9 @@
         jadwal: savedRecord.jadwal,
         tahun: savedRecord.tahun,
       });
+    }
+    if (savedRecord) {
+      syncWeeklyFromTrainingRecord(savedRecord);
     }
 
     saveRecords();
@@ -4134,6 +4210,12 @@
         const idx = list.findIndex((r) => r.id === id);
         if (idx === -1) return;
         const [removed] = list.splice(idx, 1);
+        Object.keys(state.weeklyByYear).forEach((yr) => {
+          if (Array.isArray(state.weeklyByYear[yr])) {
+            state.weeklyByYear[yr] = state.weeklyByYear[yr].filter((w) => w.linkedRecordId !== removed.id);
+          }
+        });
+        saveWeeklyRecords();
         saveRecords();
         render();
         toast(`"${removed.namaPelatihan}" Angk. ${removed.angkatan} dihapus.`, 'danger', () => {
