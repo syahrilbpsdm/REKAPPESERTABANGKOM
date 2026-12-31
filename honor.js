@@ -620,8 +620,8 @@
     const access = getUserAccess(session);
     if (!access.allowed) return 0;
     const allItems = [
-      ...data.narasumber.map((i) => ({ ...i, _type: 'narasumber' })),
-      ...data.mamin.map((i) => ({ ...i, _type: 'mamin' })),
+      ...data.narasumber.filter(isItemInActiveYear).map((i) => ({ ...i, _type: 'narasumber' })),
+      ...data.mamin.filter(isItemInActiveYear).map((i) => ({ ...i, _type: 'mamin' })),
     ];
     if (access.isBendahara || access.isAdmin) {
       return allItems.filter((i) => i.status === 'menunggu_verifikasi' || i.status === 'siap_bayar').length;
@@ -668,13 +668,12 @@
     const session = deps.getSession();
     const access = getUserAccess(session);
 
-    // Sidebar menu visibility & badge (tetap terlihat untuk tamu, redirect ke login saat diklik)
+    // Sidebar menu visibility & badge (selalu terlihat; saat diklik dicek hak aksesnya)
     const navBtn = document.getElementById('navHonorPelatihan');
     const navSection = document.getElementById('navSectionHonor');
     const navBadge = document.getElementById('navCountHonor');
-    const hideNav = !access.isGuest && !access.allowed;
-    if (navBtn) navBtn.hidden = hideNav;
-    if (navSection) navSection.hidden = hideNav;
+    if (navBtn) navBtn.hidden = false;
+    if (navSection) navSection.hidden = false;
     if (navBadge) {
       const actionable = access.allowed ? getActionableCount(session) : 0;
       navBadge.textContent = String(actionable);
@@ -824,6 +823,17 @@
   }
 
   // ==================== DATA ACCESS HELPERS ====================
+  function getPelatihanYear(p) {
+    return Number(p?.tahun) || 2027;
+  }
+
+  function isItemInActiveYear(item) {
+    const activeYr = Number(deps.getActiveYear()) || 2026;
+    const pel = getPelatihanById(item?.pelatihanId);
+    if (pel) return getPelatihanYear(pel) === activeYr;
+    return (Number(item?.tahun) || 2027) === activeYr;
+  }
+
   function getPelatihanById(id) { return data.pelatihan.find((p) => p.id === id) || null; }
   function getAngkatanById(id) { return data.angkatan.find((a) => a.id === id) || null; }
   function getNarasumberById(id) { return data.narasumber.find((n) => n.id === id) || null; }
@@ -2245,7 +2255,7 @@
         <div class="h-card">
           <div class="h-empty-state">
             <h4>Akses Dibatasi</h4>
-            <p>Menu Administrasi Anggaran Bangkom hanya tersedia untuk akun Satpel Pemerintahan &amp; Teknis, Satpel Sosial Kultural, Bendahara, atau Administrator.</p>
+            <p>Menu Administrasi Anggaran Bangkom hanya dapat diakses oleh Satpel Bangkom APBN, Bendahara, dan Admin.</p>
           </div>
         </div>`;
       return;
@@ -2319,8 +2329,9 @@
   }
 
   function renderSatpelHome(container, access) {
+    const activeYr = Number(deps.getActiveYear()) || 2026;
     const effectiveSatpel = access.isSatpel ? access.satpelId : (access.isAdmin && ui.adminMode !== 'bendahara' ? ui.adminMode : null);
-    let list = data.pelatihan.slice();
+    let list = data.pelatihan.filter((p) => getPelatihanYear(p) === activeYr);
     if (effectiveSatpel) {
       list = list.filter((p) => p.satpel_id === effectiveSatpel);
     } else if (ui.filterSatpel !== 'all') {
@@ -2332,8 +2343,8 @@
     }
     list.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
 
-    const scopeNar = data.narasumber.filter((n) => !effectiveSatpel || n.satpel_id === effectiveSatpel);
-    const scopeMam = data.mamin.filter((m) => !effectiveSatpel || m.satpel_id === effectiveSatpel);
+    const scopeNar = data.narasumber.filter((n) => isItemInActiveYear(n) && (!effectiveSatpel || n.satpel_id === effectiveSatpel));
+    const scopeMam = data.mamin.filter((m) => isItemInActiveYear(m) && (!effectiveSatpel || m.satpel_id === effectiveSatpel));
     const totalBruto = scopeNar.reduce((s, n) => s + (n.honorKotor || 0), 0);
     const totalMaminBruto = scopeMam.reduce((s, m) => s + getMaminAmounts(m).bruto, 0);
     const totalAnggaran = totalBruto + totalMaminBruto;
@@ -2486,8 +2497,8 @@
       return true;
     };
 
-    const narBase = data.narasumber.filter((n) => baseMatches(n, 'narasumber'));
-    const mamBase = data.mamin.filter((m) => baseMatches(m, 'mamin'));
+    const narBase = data.narasumber.filter((n) => isItemInActiveYear(n) && baseMatches(n, 'narasumber'));
+    const mamBase = data.mamin.filter((m) => isItemInActiveYear(m) && baseMatches(m, 'mamin'));
     const allBase = [...narBase, ...mamBase];
     const statusCounts = {
       all: allBase.length,
@@ -3275,6 +3286,70 @@
     });
   }
 
+  function syncFromTrainingRecord({ recordId, namaPelatihan, satpel, angkatan, jadwal, tahun }) {
+    const nama = String(namaPelatihan || '').trim();
+    const angRaw = String(angkatan || '').trim();
+    const satpelId = satpel === 'sosial_kultural' ? 'sosial_kultural' : (satpel === 'pemerintahan_teknis' ? 'pemerintahan_teknis' : null);
+    if (!nama || !angRaw || !satpelId) return;
+
+    const now = new Date().toISOString();
+    const session = deps.getSession();
+    const yr = Number(tahun) || deps.getActiveYear();
+
+    // Find or create Pelatihan for that year
+    let pel = data.pelatihan.find(
+      (p) =>
+        getPelatihanYear(p) === yr &&
+        p.namaPelatihan.trim().toLowerCase() === nama.toLowerCase() &&
+        p.satpel_id === satpelId
+    );
+    if (!pel) {
+      pel = {
+        id: genId('hpel'),
+        namaPelatihan: nama,
+        satpel_id: satpelId,
+        owner_role: satpelId,
+        createdBy: session?.username || 'system',
+        tahun: yr,
+        createdAt: now,
+        updatedAt: now,
+      };
+      data.pelatihan.unshift(pel);
+    }
+
+    // Format angkatan label
+    const angLabel = /^angkatan\b/i.test(angRaw) ? angRaw : `Angkatan ${angRaw}`;
+    let ang = data.angkatan.find((a) => recordId && a.linkedRecordId === recordId);
+    if (!ang) {
+      ang = data.angkatan.find(
+        (a) =>
+          a.pelatihanId === pel.id &&
+          (a.namaAngkatan.trim().toLowerCase() === angLabel.toLowerCase() ||
+            a.namaAngkatan.trim().toLowerCase() === angRaw.toLowerCase())
+      );
+    }
+
+    if (ang) {
+      ang.pelatihanId = pel.id;
+      ang.namaAngkatan = angLabel;
+      if (jadwal) ang.jadwal = String(jadwal).trim();
+      if (recordId) ang.linkedRecordId = recordId;
+      ang.updatedAt = now;
+    } else {
+      data.angkatan.push({
+        id: genId('hang'),
+        pelatihanId: pel.id,
+        namaAngkatan: angLabel,
+        jadwal: String(jadwal || '').trim(),
+        linkedRecordId: recordId || null,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    persist();
+  }
+
   // ==================== PUBLIC API ====================
   function init(config) {
     deps = { ...deps, ...(config || {}) };
@@ -3314,5 +3389,6 @@
     getExportData,
     applyRemoteData,
     renderNotifDropdown,
+    syncFromTrainingRecord,
   };
 })();

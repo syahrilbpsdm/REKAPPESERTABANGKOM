@@ -251,6 +251,18 @@
     return r === 'admin utama' || r === 'admin' || r === 'super admin';
   }
 
+  function isSatpelOrAdminRole() {
+    if (isAdminRole()) return true;
+    const r = String(state.session?.role || '').trim().toLowerCase();
+    return (r.includes('pemerintahan') && r.includes('teknis')) || (r.includes('sosial') && r.includes('kultural'));
+  }
+
+  function canAddDataInCurrentView() {
+    if (!isAuthenticated()) return false;
+    if (state.view === 'jadwal_mingguan') return true;
+    return isSatpelOrAdminRole();
+  }
+
   function updateAuthUI() {
     const authed = isAuthenticated();
     const isAdmin = authed && isAdminRole();
@@ -289,6 +301,12 @@
     const manageAccBtn = document.getElementById('btnManageAccountsMenu');
     if (manageAccBtn) {
       manageAccBtn.hidden = !isAdmin;
+    }
+    const btnAdd = document.getElementById('btnAdd');
+    if (btnAdd) {
+      const showAdd = canAddDataInCurrentView();
+      btnAdd.hidden = !showAdd;
+      btnAdd.style.display = showAdd ? '' : 'none';
     }
     if (window.HonorModule) {
       window.HonorModule.updateBadges();
@@ -1148,6 +1166,9 @@
     state.expandedGroups.clear();
     state.sortKey = 'default';
     state.sortDir = 'asc';
+    if (state.view === 'honor_pelatihan' && window.HonorModule) {
+      window.HonorModule.openHome();
+    }
     render();
     toast(`Beralih ke data Tahun ${target}.`, 'info');
   }
@@ -1801,7 +1822,7 @@
           <p>Belum ada data pelatihan untuk Tahun Anggaran <strong>${y}</strong>. Tambahkan data angkatan pertama untuk Satpel <strong>Pemerintahan &amp; Teknis</strong> atau <strong>Sosial Kultural</strong>, atau import dari file CSV / JSON. ${otherCount > 0 ? `Data Tahun ${otherYear} (${fmtNum(otherCount)} angkatan) tetap tersimpan terpisah.` : ''}</p>
           <div class="year-empty-actions">
             ${
-              isAuthenticated()
+              canAddDataInCurrentView()
                 ? `<button type="button" class="btn btn-primary" id="emptyAddBtn">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                     <span>Tambah Data Tahun ${y}</span>
@@ -1810,10 +1831,12 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                     <span>Import CSV / JSON</span>
                   </button>`
-                : `<button type="button" class="btn btn-primary" id="emptyLoginBtn">
+                : !isAuthenticated()
+                ? `<button type="button" class="btn btn-primary" id="emptyLoginBtn">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
                     <span>Login untuk Input Data ${y}</span>
                   </button>`
+                : ''
             }
             ${otherCount > 0 ? `<button type="button" class="btn" id="emptyBackBtn">Lihat Data Tahun ${otherYear}</button>` : ''}
           </div>
@@ -4049,11 +4072,13 @@
       sudahEvaluasi: el.fieldEvaluasi.checked,
     };
 
+    let savedRecord = null;
     if (id) {
       const oldList = getYearRecords(state.activeYear);
       const idx = oldList.findIndex((r) => r.id === id);
       if (idx !== -1) {
         const updated = { ...oldList[idx], ...payload };
+        savedRecord = updated;
         if (targetYear !== state.activeYear) {
           oldList.splice(idx, 1);
           getYearRecords(targetYear).push(updated);
@@ -4066,12 +4091,24 @@
         }
       }
     } else {
-      getYearRecords(targetYear).push({ id: genId(), no: 0, ...payload });
+      savedRecord = { id: genId(), no: 0, ...payload };
+      getYearRecords(targetYear).push(savedRecord);
       if (targetYear !== state.activeYear) {
         state.activeYear = targetYear;
         try { localStorage.setItem(ACTIVE_YEAR_KEY, String(targetYear)); } catch (err) { /* ignore */ }
       }
-      toast(`Data pelatihan Tahun ${targetYear} berhasil ditambahkan.`, 'success');
+      toast(`Data pelatihan Tahun ${targetYear} berhasil ditambahkan & disinkronkan ke Administrasi Anggaran Bangkom.`, 'success');
+    }
+
+    if (savedRecord && window.HonorModule && typeof window.HonorModule.syncFromTrainingRecord === 'function') {
+      window.HonorModule.syncFromTrainingRecord({
+        recordId: savedRecord.id,
+        namaPelatihan: savedRecord.namaPelatihan,
+        satpel: savedRecord.satpel,
+        angkatan: savedRecord.angkatan,
+        jadwal: savedRecord.jadwal,
+        tahun: savedRecord.tahun,
+      });
     }
 
     saveRecords();
@@ -4629,6 +4666,12 @@
             });
             return;
           }
+          if (window.HonorModule && !window.HonorModule.getUserAccess(state.session).allowed) {
+            el.sidebar.classList.remove('open');
+            el.sidebarBackdrop.classList.remove('open');
+            toast('Menu ini hanya dapat diakses oleh Satpel Bangkom APBN, Bendahara, dan Admin.', 'warning');
+            return;
+          }
           if (window.HonorModule) window.HonorModule.openHome();
         } else {
           const nextHash = targetView === 'overview' ? (window.location.pathname + window.location.search) : `#${targetView}`;
@@ -4658,6 +4701,10 @@
 
     // Topbar buttons
     document.getElementById('btnAdd').addEventListener('click', () => {
+      if (!canAddDataInCurrentView()) {
+        toast('Role Anda tidak memiliki akses menambah data pada menu ini.', 'warning');
+        return;
+      }
       if (state.view === 'jadwal_mingguan') openWeeklyModal(null);
       else openRecordModal(null);
     });
