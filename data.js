@@ -59,6 +59,19 @@ window.BANGKOM_META = {
     { id: 3, label: 'Triwulan III (Jul–Sep)', short: 'TW III', months: [7, 8, 9] },
     { id: 4, label: 'Triwulan IV (Okt–Des)', short: 'TW IV', months: [10, 11, 12] },
   ],
+  weeklySatpel: [
+    { id: 'sosial_kultural', name: 'Sosial Kultural', shortName: 'Sosial Kultural', color: '#1d4ed8', bg: '#eff6ff', excelBg: '#B4C6E7', border: '#bfdbfe' },
+    { id: 'pemerintahan_teknis', name: 'Pemerintahan dan Teknis', shortName: 'Pem. & Teknis', color: '#b45309', bg: '#fffbeb', excelBg: '#F7CAAC', border: '#fde68a' },
+    { id: 'hubungan_antar_lembaga', name: 'Hubungan Antar Lembaga', shortName: 'Hub. Antar Lembaga', color: '#15803d', bg: '#f0fdf4', excelBg: '#C5E0B3', border: '#bbf7d0' },
+    { id: 'kompetensi_strategis', name: 'Pengembangan Kompetensi Strategis', shortName: 'Komp. Strategis', color: '#4338ca', bg: '#eef2ff', excelBg: '#A4C2F4', border: '#c7d2fe' },
+  ],
+  weeks: [
+    { id: 1, label: 'Minggu Ke-1', ordinal: 'PERTAMA' },
+    { id: 2, label: 'Minggu Ke-2', ordinal: 'KEDUA' },
+    { id: 3, label: 'Minggu Ke-3', ordinal: 'KETIGA' },
+    { id: 4, label: 'Minggu Ke-4', ordinal: 'KEEMPAT' },
+    { id: 5, label: 'Minggu Ke-5', ordinal: 'KELIMA' },
+  ],
 };
 
 window.INITIAL_TRAINING_DATA = [

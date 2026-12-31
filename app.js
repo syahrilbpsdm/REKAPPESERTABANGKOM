@@ -3,9 +3,16 @@
 
   const LEGACY_STORAGE_KEY = 'bangkom_jppc_2026_records_v1';
   const STORAGE_KEY = 'bangkom_jppc_records_by_year_v2';
+  const WEEKLY_STORAGE_KEY = 'bangkom_jppc_weekly_by_year_v1';
   const YEARS_KEY = 'bangkom_jppc_years_v1';
   const ACTIVE_YEAR_KEY = 'bangkom_jppc_active_year_v1';
   const NOTICE_KEY = 'bangkom_jppc_2026_notice_dismissed_v1';
+  const AUTH_CONFIG_KEY = 'bangkom_jppc_admin_auth_v1'; // legacy single-admin key (migrated automatically)
+  const AUTH_ACCOUNTS_KEY = 'bangkom_jppc_admin_accounts_v1';
+  const AUTH_SESSION_KEY = 'bangkom_jppc_admin_session_v1';
+  const DEFAULT_ADMIN_USER = 'admin';
+  // SHA-256("jppc2026") — password default awal, bisa diubah dari menu Ubah Password Admin
+  const DEFAULT_ADMIN_PASS_HASH = '6906b60dbfb4d77aa31332fdd53fcefb437feabe9414b850ab5019be2c219a46';
   const META = window.BANGKOM_META;
   const DEFAULT_YEARS = Array.isArray(META.years) && META.years.length ? META.years : [2026, 2027];
 
@@ -20,6 +27,25 @@
         { id: 4, label: 'Triwulan IV (Okt–Des)', short: 'TW IV', months: [10, 11, 12] },
       ];
   const QUARTER_MAP = Object.fromEntries(QUARTERS.map((q) => [q.id, q]));
+  const WEEKLY_SATPEL = Array.isArray(META.weeklySatpel) && META.weeklySatpel.length
+    ? META.weeklySatpel
+    : [
+        { id: 'sosial_kultural', name: 'Sosial Kultural', shortName: 'Sosial Kultural', color: '#1d4ed8', bg: '#eff6ff', excelBg: '#B4C6E7', border: '#bfdbfe' },
+        { id: 'pemerintahan_teknis', name: 'Pemerintahan dan Teknis', shortName: 'Pem. & Teknis', color: '#b45309', bg: '#fffbeb', excelBg: '#F7CAAC', border: '#fde68a' },
+        { id: 'hubungan_antar_lembaga', name: 'Hubungan Antar Lembaga', shortName: 'Hub. Antar Lembaga', color: '#15803d', bg: '#f0fdf4', excelBg: '#C5E0B3', border: '#bbf7d0' },
+        { id: 'kompetensi_strategis', name: 'Pengembangan Kompetensi Strategis', shortName: 'Komp. Strategis', color: '#4338ca', bg: '#eef2ff', excelBg: '#A4C2F4', border: '#c7d2fe' },
+      ];
+  const WEEKLY_SATPEL_MAP = Object.fromEntries(WEEKLY_SATPEL.map((s) => [s.id, s]));
+  const WEEKS = Array.isArray(META.weeks) && META.weeks.length
+    ? META.weeks
+    : [
+        { id: 1, label: 'Minggu Ke-1', ordinal: 'PERTAMA' },
+        { id: 2, label: 'Minggu Ke-2', ordinal: 'KEDUA' },
+        { id: 3, label: 'Minggu Ke-3', ordinal: 'KETIGA' },
+        { id: 4, label: 'Minggu Ke-4', ordinal: 'KEEMPAT' },
+        { id: 5, label: 'Minggu Ke-5', ordinal: 'KELIMA' },
+      ];
+  const WEEK_MAP = Object.fromEntries(WEEKS.map((w) => [w.id, w]));
 
   function quarterOfMonth(bulan) {
     const m = Math.min(12, Math.max(1, Number(bulan) || 1));
@@ -28,12 +54,14 @@
 
   // Application State
   const initialRecords = loadRecordsByYear();
+  const initialWeekly = loadWeeklyByYear();
   const initialYears = loadYears(initialRecords);
   const state = {
     years: initialYears,
     recordsByYear: initialRecords,
+    weeklyByYear: initialWeekly,
     activeYear: loadActiveYear(initialYears),
-    view: 'overview', // overview | all | pemerintahan_teknis | sosial_kultural | grouped | tidak_lulus
+    view: 'overview', // overview | all | pemerintahan_teknis | sosial_kultural | grouped | tidak_lulus | jadwal_mingguan
     tableMode: 'angkatan', // angkatan | pelatihan
     search: '',
     filterSatpel: 'all',
@@ -44,15 +72,496 @@
     sortKey: 'default',
     sortDir: 'asc',
     expandedGroups: new Set(),
+    // Weekly schedule filters
+    wSearch: '',
+    wSatpel: 'all',
+    wBulan: 'all',
+    wMinggu: 'all',
+    wGroupBySatpel: true,
     lastDeleted: null,
     noticeDismissed: localStorage.getItem(NOTICE_KEY) === '1',
+    session: loadAuthSession(),
+    pendingAfterLogin: null,
   };
+
+  // ==================== AUTH (SHA-256 OFFLINE-SAFE) ====================
+  function sha256Hex(ascii) {
+    // Pure JS SHA-256 so hashing works even under file:// where crypto.subtle may be unavailable
+    const rightRotate = (value, amount) => (value >>> amount) | (value << (32 - amount));
+    const maxWord = Math.pow(2, 32);
+    const bytes = new TextEncoder().encode(String(ascii));
+    let str = '';
+    for (let i = 0; i < bytes.length; i++) str += String.fromCharCode(bytes[i]);
+    const lengthProperty = 'length';
+    let i, j;
+    let result = '';
+    const words = [];
+    const bitLength = str[lengthProperty] * 8;
+    const hash = [
+      0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+      0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+    ];
+    const k = [
+      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+    ];
+    str += '\x80';
+    while ((str[lengthProperty] % 64) - 56) str += '\x00';
+    for (i = 0; i < str[lengthProperty]; i++) {
+      j = str.charCodeAt(i);
+      words[i >> 2] |= j << (((3 - i) % 4) * 8);
+    }
+    words[words[lengthProperty]] = (bitLength / maxWord) | 0;
+    words[words[lengthProperty]] = bitLength | 0;
+    for (j = 0; j < words[lengthProperty]; ) {
+      const w = words.slice(j, (j += 16));
+      const oldHash = hash.slice(0);
+      for (i = 0; i < 64; i++) {
+        const w15 = w[i - 15], w2 = w[i - 2];
+        const a = hash[0], e = hash[4];
+        const temp1 =
+          hash[7] +
+          (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25)) +
+          ((e & hash[5]) ^ (~e & hash[6])) +
+          k[i] +
+          (w[i] =
+            i < 16
+              ? w[i]
+              : (w[i - 16] +
+                  (rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15 >>> 3)) +
+                  w[i - 7] +
+                  (rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10))) |
+                0);
+        const temp2 =
+          (rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22)) +
+          ((a & hash[1]) ^ (a & hash[2]) ^ (hash[1] & hash[2]));
+        hash.unshift((temp1 + temp2) | 0);
+        hash[4] = (hash[4] + temp1) | 0;
+        hash.pop();
+      }
+      for (i = 0; i < 8; i++) hash[i] = (hash[i] + oldHash[i]) | 0;
+    }
+    for (i = 0; i < 8; i++) {
+      for (j = 3; j + 1; j--) {
+        const b = (hash[i] >> (j * 8)) & 255;
+        result += (b < 16 ? '0' : '') + b.toString(16);
+      }
+    }
+    return result;
+  }
+
+  function loadAuthAccounts() {
+    const defaultAdmin = {
+      username: DEFAULT_ADMIN_USER,
+      displayName: 'Administrator',
+      role: 'Admin Utama',
+      passwordHash: DEFAULT_ADMIN_PASS_HASH,
+      isPrimary: true,
+      createdAt: new Date().toISOString(),
+    };
+    try {
+      const raw = localStorage.getItem(AUTH_ACCOUNTS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed.map((a) => ({
+            username: String(a.username || '').trim(),
+            displayName: String(a.displayName || a.username || '').trim(),
+            role: String(a.role || 'Admin').trim(),
+            passwordHash: String(a.passwordHash || ''),
+            isPrimary: Boolean(a.isPrimary || String(a.username).toLowerCase() === DEFAULT_ADMIN_USER),
+            createdAt: a.createdAt || new Date().toISOString(),
+          }));
+        }
+      }
+      // Migrasi otomatis dari konfigurasi single-admin sebelumnya jika ada
+      const legacyRaw = localStorage.getItem(AUTH_CONFIG_KEY);
+      if (legacyRaw) {
+        const legacy = JSON.parse(legacyRaw);
+        if (legacy && legacy.username && legacy.passwordHash) {
+          const migrated = [{
+            ...defaultAdmin,
+            username: legacy.username,
+            passwordHash: legacy.passwordHash,
+          }];
+          localStorage.setItem(AUTH_ACCOUNTS_KEY, JSON.stringify(migrated));
+          return migrated;
+        }
+      }
+    } catch (e) { /* ignore */ }
+    return [defaultAdmin];
+  }
+
+  function saveAuthAccounts(list) {
+    localStorage.setItem(AUTH_ACCOUNTS_KEY, JSON.stringify(list));
+  }
+
+  function loadAuthSession() {
+    try {
+      const sRaw = sessionStorage.getItem(AUTH_SESSION_KEY);
+      if (sRaw) return JSON.parse(sRaw);
+      const lRaw = localStorage.getItem(AUTH_SESSION_KEY);
+      if (lRaw) return JSON.parse(lRaw);
+    } catch (e) { /* ignore */ }
+    return null;
+  }
+
+  function isAuthenticated() {
+    return Boolean(state.session && state.session.username);
+  }
+
+  function updateAuthUI() {
+    const authed = isAuthenticated();
+    document.body.classList.toggle('readonly-mode', !authed);
+    if (el.authStatusWrap) {
+      if (authed) {
+        const label = state.session.displayName || state.session.username;
+        el.authStatusWrap.innerHTML = `
+          <div class="auth-badge-wrap">
+            <span class="auth-badge-dot"></span>
+            <button type="button" id="btnOpenAccountsChip" title="Klik untuk kelola / buat akun admin" style="border:0;background:transparent;color:inherit;font-weight:700;font-size:12px;cursor:pointer;padding:0">${esc(label)}</button>
+            <button type="button" class="auth-logout-btn" id="btnLogout" title="Keluar dari mode admin">Keluar</button>
+          </div>`;
+        document.getElementById('btnOpenAccountsChip')?.addEventListener('click', openAccountsModal);
+        document.getElementById('btnLogout')?.addEventListener('click', handleLogout);
+      } else {
+        el.authStatusWrap.innerHTML = `
+          <button type="button" class="btn btn-auth-login" id="btnOpenLogin" title="Masuk untuk menambah atau mengedit data">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <span class="btn-label-hide-sm">Login Admin</span>
+          </button>`;
+        document.getElementById('btnOpenLogin')?.addEventListener('click', () => openLoginModal());
+      }
+    }
+    const canDeleteYear = authed && state.years.length > 1 && state.activeYear !== 2026;
+    if (el.btnDeleteYear) {
+      el.btnDeleteYear.hidden = !canDeleteYear;
+      if (canDeleteYear) el.deleteYearMenuLabel.textContent = `Hapus Tahun ${state.activeYear}`;
+    }
+  }
+
+  function requireAuth(reason, onAllowed) {
+    if (isAuthenticated()) {
+      return true;
+    }
+    openLoginModal(reason, onAllowed || null);
+    return false;
+  }
+
+  function openLoginModal(reason = '', afterLogin = null) {
+    el.loginFormError.classList.remove('visible');
+    el.loginFormError.textContent = '';
+    el.loginReason.textContent =
+      reason || 'Masuk sebagai admin untuk menambah, mengedit, atau menghapus data pelatihan.';
+    state.pendingAfterLogin = afterLogin;
+    el.loginForm.reset();
+    el.loginPassword.type = 'password';
+    el.loginUsername.value = '';
+    el.loginModal.classList.add('open');
+    setTimeout(() => el.loginUsername.focus(), 80);
+  }
+
+  function closeLoginModal() {
+    el.loginModal.classList.remove('open');
+    state.pendingAfterLogin = null;
+  }
+
+  function handleLoginSubmit(e) {
+    e.preventDefault();
+    const u = el.loginUsername.value.trim().toLowerCase();
+    const p = el.loginPassword.value;
+    const pHash = sha256Hex(p);
+    const accounts = loadAuthAccounts();
+    const matched = accounts.find(
+      (a) => a.username.toLowerCase() === u && a.passwordHash === pHash
+    );
+    if (!matched) {
+      el.loginFormError.textContent = 'Username atau password salah. Silakan coba lagi.';
+      el.loginFormError.classList.add('visible');
+      el.loginPassword.select();
+      return;
+    }
+    const session = {
+      username: matched.username,
+      displayName: matched.displayName,
+      role: matched.role,
+      loginAt: new Date().toISOString(),
+    };
+    state.session = session;
+    try {
+      sessionStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(session));
+      if (el.loginRemember.checked) {
+        localStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(session));
+      } else {
+        localStorage.removeItem(AUTH_SESSION_KEY);
+      }
+    } catch (err) { /* ignore */ }
+    const nextAction = state.pendingAfterLogin;
+    closeLoginModal();
+    render();
+    toast(`Berhasil login sebagai ${matched.displayName} (@${matched.username}).`, 'success');
+    if (nextAction) nextAction();
+  }
+
+  function handleLogout() {
+    state.session = null;
+    try {
+      sessionStorage.removeItem(AUTH_SESSION_KEY);
+      localStorage.removeItem(AUTH_SESSION_KEY);
+    } catch (err) { /* ignore */ }
+    render();
+    toast('Anda keluar. Dashboard kembali ke mode lihat saja.', 'info');
+  }
+
+  function openAccountsModal() {
+    if (!requireAuth('Login sebagai admin untuk mengelola atau membuat akun.', openAccountsModal)) return;
+    el.accountFormError.classList.remove('visible');
+    el.accountFormError.textContent = '';
+    el.createAccountForm.reset();
+    renderAccountList();
+    el.accountsModal.classList.add('open');
+    setTimeout(() => el.accFullName.focus(), 80);
+  }
+
+  function closeAccountsModal() {
+    el.accountsModal.classList.remove('open');
+  }
+
+  function renderAccountList() {
+    const accounts = loadAuthAccounts();
+    const curUser = (state.session?.username || '').toLowerCase();
+    el.accountListTitle.textContent = `Daftar Akun Terdaftar (${accounts.length})`;
+    el.accountList.innerHTML = accounts
+      .map((a) => {
+        const isCurrent = a.username.toLowerCase() === curUser;
+        const canDelete = !a.isPrimary && !isCurrent;
+        const initials = (a.displayName || a.username)
+          .split(/\s+/)
+          .slice(0, 2)
+          .map((w) => w[0]?.toUpperCase() || '')
+          .join('');
+        return `
+          <div class="account-row">
+            <div class="account-info">
+              <div class="account-avatar">${esc(initials || 'A')}</div>
+              <div class="account-meta">
+                <strong>
+                  <span>${esc(a.displayName)}</span>
+                  ${a.isPrimary ? '<span class="badge neutral">Utama</span>' : ''}
+                  ${isCurrent ? '<span class="badge ok">Sedang Login</span>' : ''}
+                </strong>
+                <span>@${esc(a.username)} · ${esc(a.role)}</span>
+              </div>
+            </div>
+            ${
+              canDelete
+                ? `<button type="button" class="btn btn-sm" data-delete-account="${esc(a.username)}" style="color:var(--danger);border-color:var(--danger-border)">Hapus</button>`
+                : ''
+            }
+          </div>`;
+      })
+      .join('');
+
+    el.accountList.querySelectorAll('[data-delete-account]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.deleteAccount;
+        openConfirm(
+          `Hapus Akun @${target}?`,
+          `Akun "@${target}" tidak akan bisa digunakan lagi untuk login.`,
+          () => {
+            const updated = loadAuthAccounts().filter(
+              (a) => a.username.toLowerCase() !== target.toLowerCase()
+            );
+            try {
+              saveAuthAccounts(updated);
+              renderAccountList();
+              toast(`Akun @${target} berhasil dihapus.`, 'danger');
+            } catch (err) {
+              toast('Gagal menyimpan perubahan akun.', 'danger');
+            }
+          }
+        );
+      });
+    });
+  }
+
+  function handleCreateAccountSubmit(e) {
+    e.preventDefault();
+    const displayName = el.accFullName.value.trim();
+    const username = el.accUsername.value.trim().toLowerCase();
+    const role = el.accRole.value || 'Admin';
+    const pw = el.accPassword.value;
+    const pwConf = el.accPasswordConfirm.value;
+
+    const showAccErr = (msg) => {
+      el.accountFormError.textContent = msg;
+      el.accountFormError.classList.add('visible');
+    };
+
+    if (!displayName || !username) {
+      showAccErr('Nama lengkap dan username wajib diisi.');
+      return;
+    }
+    if (username.length < 3 || !/^[a-z0-9._-]+$/.test(username)) {
+      showAccErr('Username minimal 3 karakter dan hanya boleh huruf, angka, titik, _, atau -.');
+      return;
+    }
+    if (pw.length < 6) {
+      showAccErr('Password minimal 6 karakter.');
+      return;
+    }
+    if (pw !== pwConf) {
+      showAccErr('Ulangi password tidak cocok.');
+      return;
+    }
+
+    const accounts = loadAuthAccounts();
+    if (accounts.some((a) => a.username.toLowerCase() === username)) {
+      showAccErr(`Username "@${username}" sudah dipakai. Gunakan username lain.`);
+      return;
+    }
+
+    accounts.push({
+      username,
+      displayName,
+      role,
+      passwordHash: sha256Hex(pw),
+      isPrimary: false,
+      createdAt: new Date().toISOString(),
+    });
+
+    try {
+      saveAuthAccounts(accounts);
+    } catch (err) {
+      showAccErr('Gagal menyimpan akun baru di browser.');
+      return;
+    }
+
+    el.accountFormError.classList.remove('visible');
+    el.createAccountForm.reset();
+    renderAccountList();
+    toast(`Akun baru "@${username}" berhasil dibuat.`, 'success');
+  }
+
+  function openPasswordModal() {
+    if (!requireAuth('Login terlebih dahulu untuk mengubah password.')) return;
+    el.passwordFormError.classList.remove('visible');
+    el.passwordFormError.textContent = '';
+    el.passwordForm.reset();
+    el.passwordModal.classList.add('open');
+    setTimeout(() => el.oldPassword.focus(), 80);
+  }
+
+  function closePasswordModal() {
+    el.passwordModal.classList.remove('open');
+  }
+
+  function handlePasswordSubmit(e) {
+    e.preventDefault();
+    const accounts = loadAuthAccounts();
+    const curUser = (state.session?.username || DEFAULT_ADMIN_USER).toLowerCase();
+    const idx = accounts.findIndex((a) => a.username.toLowerCase() === curUser);
+    if (idx === -1) {
+      el.passwordFormError.textContent = 'Akun aktif tidak ditemukan.';
+      el.passwordFormError.classList.add('visible');
+      return;
+    }
+    const oldP = el.oldPassword.value;
+    const newP = el.newPassword.value;
+    const confP = el.confirmNewPassword.value;
+    if (sha256Hex(oldP) !== accounts[idx].passwordHash) {
+      el.passwordFormError.textContent = 'Password lama tidak sesuai.';
+      el.passwordFormError.classList.add('visible');
+      return;
+    }
+    if (newP.length < 6) {
+      el.passwordFormError.textContent = 'Password baru minimal 6 karakter.';
+      el.passwordFormError.classList.add('visible');
+      return;
+    }
+    if (newP !== confP) {
+      el.passwordFormError.textContent = 'Ulangi password baru tidak cocok.';
+      el.passwordFormError.classList.add('visible');
+      return;
+    }
+    accounts[idx].passwordHash = sha256Hex(newP);
+    try {
+      saveAuthAccounts(accounts);
+    } catch (err) {
+      el.passwordFormError.textContent = 'Gagal menyimpan password di browser.';
+      el.passwordFormError.classList.add('visible');
+      return;
+    }
+    closePasswordModal();
+    toast(`Password untuk @${accounts[idx].username} berhasil diperbarui.`, 'success');
+  }
 
   function getYearRecords(year = state.activeYear) {
     if (!Array.isArray(state.recordsByYear[year])) {
       state.recordsByYear[year] = [];
     }
     return state.recordsByYear[year];
+  }
+
+  function getWeeklyRecords(year = state.activeYear) {
+    if (!Array.isArray(state.weeklyByYear[year])) {
+      state.weeklyByYear[year] = [];
+    }
+    return state.weeklyByYear[year];
+  }
+
+  function normalizeWeeklyRecord(r, fallbackYear = state?.activeYear || 2026) {
+    const parsedYear = Number(r.tahun);
+    const tahun = Number.isInteger(parsedYear) && parsedYear >= 2000 && parsedYear <= 2100 ? parsedYear : fallbackYear;
+    const bulan = Math.min(12, Math.max(1, Number(r.bulan) || inferMonth(r.tanggal)));
+    const minggu = Math.min(5, Math.max(1, Number(r.minggu) || 1));
+    const satpel = WEEKLY_SATPEL_MAP[r.satpel] ? r.satpel : 'sosial_kultural';
+    const pesertaRaw = r.peserta === '' || r.peserta === null || r.peserta === undefined ? null : Math.max(0, Number(r.peserta) || 0);
+    return {
+      id: String(r.id || genId()),
+      tahun,
+      satpel,
+      bulan,
+      minggu,
+      namaKegiatan: String(r.namaKegiatan || '').trim(),
+      tanggal: String(r.tanggal || '').trim(),
+      waktu: String(r.waktu || '').trim(),
+      lokasi: String(r.lokasi || '').trim(),
+      peserta: pesertaRaw,
+    };
+  }
+
+  function loadWeeklyByYear() {
+    const out = {};
+    try {
+      const raw = localStorage.getItem(WEEKLY_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          Object.keys(parsed).forEach((k) => {
+            const yr = Number(k);
+            if (Number.isInteger(yr) && yr >= 2000 && yr <= 2100 && Array.isArray(parsed[k])) {
+              out[yr] = parsed[k].map((r) => normalizeWeeklyRecord(r, yr));
+            }
+          });
+        }
+      }
+    } catch (e) {
+      console.warn('Gagal membaca jadwal mingguan.', e);
+    }
+    return out;
+  }
+
+  function saveWeeklyRecords() {
+    try {
+      localStorage.setItem(WEEKLY_STORAGE_KEY, JSON.stringify(state.weeklyByYear));
+    } catch (e) { /* ignore */ }
   }
 
   // DOM References
@@ -88,6 +597,38 @@
     navCountPT: document.getElementById('navCountPT'),
     navCountSK: document.getElementById('navCountSK'),
     navCountFail: document.getElementById('navCountFail'),
+    navCountWeekly: document.getElementById('navCountWeekly'),
+    // Weekly modal
+    weeklyModal: document.getElementById('weeklyModal'),
+    weeklyModalTitle: document.getElementById('weeklyModalTitle'),
+    weeklyForm: document.getElementById('weeklyForm'),
+    wFieldId: document.getElementById('wFieldId'),
+    wFieldTahun: document.getElementById('wFieldTahun'),
+    wFieldSatpel: document.getElementById('wFieldSatpel'),
+    wFieldBulan: document.getElementById('wFieldBulan'),
+    wFieldMinggu: document.getElementById('wFieldMinggu'),
+    wFieldNama: document.getElementById('wFieldNama'),
+    wFieldTanggal: document.getElementById('wFieldTanggal'),
+    wFieldWaktu: document.getElementById('wFieldWaktu'),
+    wFieldLokasi: document.getElementById('wFieldLokasi'),
+    wFieldPeserta: document.getElementById('wFieldPeserta'),
+    wBtnToggleCalendar: document.getElementById('wBtnToggleCalendar'),
+    wCalendarPanel: document.getElementById('wCalendarPanel'),
+    wCalStartChip: document.getElementById('wCalStartChip'),
+    wCalStartText: document.getElementById('wCalStartText'),
+    wCalEndChip: document.getElementById('wCalEndChip'),
+    wCalEndText: document.getElementById('wCalEndText'),
+    wCalStepHint: document.getElementById('wCalStepHint'),
+    wCalPrevMonth: document.getElementById('wCalPrevMonth'),
+    wCalNextMonth: document.getElementById('wCalNextMonth'),
+    wCalMonthSelect: document.getElementById('wCalMonthSelect'),
+    wCalYearSelect: document.getElementById('wCalYearSelect'),
+    wCalDaysGrid: document.getElementById('wCalDaysGrid'),
+    wCalClearBtn: document.getElementById('wCalClearBtn'),
+    wCalTodayBtn: document.getElementById('wCalTodayBtn'),
+    wCalDoneBtn: document.getElementById('wCalDoneBtn'),
+    weeklyFormError: document.getElementById('weeklyFormError'),
+    weeklyActivityList: document.getElementById('weeklyActivityList'),
     // Record modal
     recordModal: document.getElementById('recordModal'),
     recordModalTitle: document.getElementById('recordModalTitle'),
@@ -130,6 +671,33 @@
     confirmTitle: document.getElementById('confirmTitle'),
     confirmMessage: document.getElementById('confirmMessage'),
     okConfirmModal: document.getElementById('okConfirmModal'),
+    // Auth UI
+    authStatusWrap: document.getElementById('authStatusWrap'),
+    loginModal: document.getElementById('loginModal'),
+    loginForm: document.getElementById('loginForm'),
+    loginReason: document.getElementById('loginReason'),
+    loginUsername: document.getElementById('loginUsername'),
+    loginPassword: document.getElementById('loginPassword'),
+    loginRemember: document.getElementById('loginRemember'),
+    loginFormError: document.getElementById('loginFormError'),
+    btnToggleLoginEye: document.getElementById('btnToggleLoginEye'),
+    passwordModal: document.getElementById('passwordModal'),
+    passwordForm: document.getElementById('passwordForm'),
+    oldPassword: document.getElementById('oldPassword'),
+    newPassword: document.getElementById('newPassword'),
+    confirmNewPassword: document.getElementById('confirmNewPassword'),
+    passwordFormError: document.getElementById('passwordFormError'),
+    // Account management modal
+    accountsModal: document.getElementById('accountsModal'),
+    createAccountForm: document.getElementById('createAccountForm'),
+    accFullName: document.getElementById('accFullName'),
+    accUsername: document.getElementById('accUsername'),
+    accRole: document.getElementById('accRole'),
+    accPassword: document.getElementById('accPassword'),
+    accPasswordConfirm: document.getElementById('accPasswordConfirm'),
+    accountFormError: document.getElementById('accountFormError'),
+    accountListTitle: document.getElementById('accountListTitle'),
+    accountList: document.getElementById('accountList'),
   };
 
   let confirmCallback = null;
@@ -295,8 +863,8 @@
       .join('');
     el.fieldTahun.value = state.years.includes(Number(prevVal)) ? prevVal : String(state.activeYear);
 
-    // Show/hide delete year menu item for non-2026 years when >1 year exists
-    const canDeleteYear = state.years.length > 1 && state.activeYear !== 2026;
+    // Show/hide delete year menu item for non-2026 years when >1 year exists & logged in
+    const canDeleteYear = isAuthenticated() && state.years.length > 1 && state.activeYear !== 2026;
     el.btnDeleteYear.hidden = !canDeleteYear;
     if (canDeleteYear) {
       el.deleteYearMenuLabel.textContent = `Hapus Tahun ${state.activeYear}`;
@@ -304,6 +872,7 @@
   }
 
   function openYearModal() {
+    if (!requireAuth('Login sebagai admin untuk menambahkan tahun anggaran baru.', openYearModal)) return;
     el.yearFormError.classList.remove('visible');
     el.yearFormError.textContent = '';
     const maxYear = Math.max(...state.years, 2026);
@@ -347,6 +916,7 @@
   }
 
   function promptDeleteActiveYear() {
+    if (!requireAuth('Login sebagai admin untuk menghapus tahun anggaran.', promptDeleteActiveYear)) return;
     const yr = state.activeYear;
     if (yr === 2026 || state.years.length <= 1) return;
     const count = getYearRecords(yr).length;
@@ -579,6 +1149,7 @@
     el.navCountPT.textContent = fmtNum(pt.length);
     el.navCountSK.textContent = fmtNum(sk.length);
     el.navCountFail.textContent = fmtNum(allStats.tidakLulus);
+    if (el.navCountWeekly) el.navCountWeekly.textContent = fmtNum(getWeeklyRecords().length);
     renderYearSwitchers();
   }
 
@@ -620,6 +1191,12 @@
         sub: `Daftar angkatan Tahun ${y} yang memiliki peserta tidak lulus beserta alasan/keterangan`,
         printT: `LAPORAN KETIDAKLULUSAN PESERTA PELATIHAN ASN TAHUN ${y}`,
         printS: 'Daftar Angkatan dengan Peserta Tidak Lulus / Mengundurkan Diri',
+      },
+      jadwal_mingguan: {
+        title: `Jadwal Kegiatan Mingguan UPT (${y})`,
+        sub: `UPT. Pusat Pengembangan Kompetensi dan Kebijakan Publik · BPSDM Provinsi DKI Jakarta`,
+        printT: `JADWAL KEGIATAN UPT. PUSAT PENGEMBANGAN KOMPETENSI DAN KEBIJAKAN PUBLIK`,
+        printS: `BPSDM PROVINSI DKI JAKARTA · TAHUN ${y}`,
       },
     };
     const h = headers[state.view] || headers.overview;
@@ -686,12 +1263,15 @@
 
   // ==================== RENDERERS ====================
   function render() {
+    updateAuthUI();
     updateNavCounts();
     updateHeader();
     refreshTrainingDatalist();
 
     if (state.view === 'overview') {
       renderOverview();
+    } else if (state.view === 'jadwal_mingguan') {
+      renderWeeklyPage();
     } else if (state.view === 'grouped') {
       state.tableMode = 'pelatihan';
       renderDataPage();
@@ -789,14 +1369,21 @@
           <h2>Ruang Data Tahun ${y} Siap Digunakan</h2>
           <p>Belum ada data pelatihan untuk Tahun Anggaran <strong>${y}</strong>. Tambahkan data angkatan pertama untuk Satpel <strong>Pemerintahan &amp; Teknis</strong> atau <strong>Sosial Kultural</strong>, atau import dari file CSV / JSON. ${otherCount > 0 ? `Data Tahun ${otherYear} (${fmtNum(otherCount)} angkatan) tetap tersimpan terpisah.` : ''}</p>
           <div class="year-empty-actions">
-            <button type="button" class="btn btn-primary" id="emptyAddBtn">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-              <span>Tambah Data Tahun ${y}</span>
-            </button>
-            <button type="button" class="btn" id="emptyImportBtn">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-              <span>Import CSV / JSON</span>
-            </button>
+            ${
+              isAuthenticated()
+                ? `<button type="button" class="btn btn-primary" id="emptyAddBtn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    <span>Tambah Data Tahun ${y}</span>
+                  </button>
+                  <button type="button" class="btn" id="emptyImportBtn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                    <span>Import CSV / JSON</span>
+                  </button>`
+                : `<button type="button" class="btn btn-primary" id="emptyLoginBtn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                    <span>Login Admin untuk Input Data ${y}</span>
+                  </button>`
+            }
             ${otherCount > 0 ? `<button type="button" class="btn" id="emptyBackBtn">Lihat Data Tahun ${otherYear}</button>` : ''}
           </div>
         </section>
@@ -839,6 +1426,7 @@
 
       document.getElementById('emptyAddBtn')?.addEventListener('click', () => openRecordModal(null));
       document.getElementById('emptyImportBtn')?.addEventListener('click', () => el.importFileInput.click());
+      document.getElementById('emptyLoginBtn')?.addEventListener('click', () => openLoginModal(`Login sebagai admin untuk mengisi data Tahun ${y}.`));
       document.getElementById('emptyBackBtn')?.addEventListener('click', () => setActiveYear(otherYear));
       el.viewRoot.querySelectorAll('.satpel-card[data-goto]').forEach((card) => {
         card.addEventListener('click', () => {
@@ -1278,6 +1866,540 @@
     </div>`;
   }
 
+  // ==================== WEEKLY SCHEDULE (JADWAL MINGGUAN UPT) ====================
+  function getFilteredWeeklyRecords() {
+    let rows = getWeeklyRecords().slice();
+    if (state.wSatpel !== 'all') {
+      rows = rows.filter((r) => r.satpel === state.wSatpel);
+    }
+    if (state.wBulan !== 'all') {
+      rows = rows.filter((r) => r.bulan === Number(state.wBulan));
+    }
+    if (state.wMinggu !== 'all') {
+      rows = rows.filter((r) => r.minggu === Number(state.wMinggu));
+    }
+    const q = state.wSearch.trim().toLowerCase();
+    if (q) {
+      rows = rows.filter(
+        (r) =>
+          r.namaKegiatan.toLowerCase().includes(q) ||
+          r.tanggal.toLowerCase().includes(q) ||
+          r.waktu.toLowerCase().includes(q) ||
+          r.lokasi.toLowerCase().includes(q) ||
+          WEEKLY_SATPEL_MAP[r.satpel].name.toLowerCase().includes(q)
+      );
+    }
+    // Sort by Satpel canonical order, then Bulan, then Minggu
+    const satpelOrder = Object.fromEntries(WEEKLY_SATPEL.map((s, idx) => [s.id, idx]));
+    rows.sort(
+      (a, b) =>
+        (satpelOrder[a.satpel] ?? 99) - (satpelOrder[b.satpel] ?? 99) ||
+        a.bulan - b.bulan ||
+        a.minggu - b.minggu
+    );
+    return rows;
+  }
+
+  function getWeeklyPeriodLabel() {
+    const y = state.activeYear;
+    const mLabel = state.wBulan !== 'all' ? MONTH_MAP[Number(state.wBulan)].name.toUpperCase() : '';
+    const wLabel = state.wMinggu !== 'all' ? `MINGGU ${WEEK_MAP[Number(state.wMinggu)].ordinal}` : '';
+    if (wLabel && mLabel) return `${wLabel} BULAN ${mLabel} ${y}`;
+    if (mLabel) return `BULAN ${mLabel} ${y}`;
+    if (wLabel) return `${wLabel} · TAHUN ${y}`;
+    return `REKAP SEMUA MINGGU · TAHUN ${y}`;
+  }
+
+  function renderWeeklyPage() {
+    const filtered = getFilteredWeeklyRecords();
+    const authed = isAuthenticated();
+    const periodLabel = getWeeklyPeriodLabel();
+    el.printSubtitle.textContent = `BPSDM PROVINSI DKI JAKARTA · ${periodLabel}`;
+
+    const satpelCardsHtml = WEEKLY_SATPEL.map((s) => {
+      const sub = filtered.filter((r) => r.satpel === s.id);
+      const pesertaSum = sub.reduce((acc, r) => acc + (r.peserta || 0), 0);
+      const activeCard = state.wSatpel === s.id;
+      return `
+        <div class="weekly-satpel-card" data-wsatpel-card="${s.id}" style="border-left-color:${s.color};${activeCard ? `background:${s.bg};border-color:${s.border}` : ''}">
+          <div class="w-title">${esc(s.name)}</div>
+          <div class="w-nums">
+            <strong class="tabular">${fmtNum(sub.length)}</strong>
+            <span>kegiatan${pesertaSum > 0 ? ` · ${fmtNum(pesertaSum)} peserta` : ''}</span>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    let tableBodyHtml = '';
+    if (filtered.length === 0) {
+      const totalYear = getWeeklyRecords().length;
+      tableBodyHtml = `
+        <div class="empty-state">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          <h3>${totalYear === 0 ? `Belum ada Jadwal Mingguan Tahun ${state.activeYear}` : 'Tidak ada kegiatan yang cocok'}</h3>
+          <p style="margin:0">${totalYear === 0 ? 'Login sebagai admin lalu klik "Tambah Data" untuk menginput jadwal kegiatan mingguan masing-masing Satuan Pelaksana.' : 'Ubah filter bulan, minggu, atau kata kunci pencarian.'}</p>
+        </div>`;
+    } else if (state.wGroupBySatpel) {
+      // Grouped by Satuan Pelaksana with rowspan (like official Excel)
+      let rowNum = 0;
+      let tbody = '';
+      WEEKLY_SATPEL.forEach((s) => {
+        const items = filtered.filter((r) => r.satpel === s.id);
+        if (items.length === 0) return;
+        items.forEach((r, idx) => {
+          rowNum++;
+          tbody += `
+            <tr class="wsatpel-row-${s.id}">
+              <td class="center tabular satpel-tint" style="width:46px;font-weight:700">${rowNum}</td>
+              ${
+                idx === 0
+                  ? `<td rowspan="${items.length}" class="satpel-tint" style="vertical-align:middle;font-weight:700;color:${s.color};border-right:1px solid var(--border);min-width:165px">
+                      <span class="wsatpel-chip" style="background:#fff;color:${s.color};border-color:${s.border}">${esc(s.name)}</span>
+                    </td>`
+                  : ''
+              }
+              <td class="satpel-tint">
+                <span style="font-weight:600;color:var(--navy)">${esc(r.namaKegiatan)}</span>
+                <div style="font-size:11px;color:var(--text-muted);margin-top:2px">${esc(MONTH_MAP[r.bulan].name)} · ${esc(WEEK_MAP[r.minggu].label)}</div>
+              </td>
+              <td class="satpel-tint" style="min-width:155px;font-size:12.5px">${esc(r.tanggal)}</td>
+              <td class="satpel-tint" style="min-width:125px;font-size:12.5px">${esc(r.waktu)}</td>
+              <td class="satpel-tint" style="min-width:165px;font-size:12.5px">${esc(r.lokasi)}</td>
+              <td class="center tabular satpel-tint" style="font-weight:700">${r.peserta !== null && r.peserta > 0 ? fmtNum(r.peserta) : '-'}</td>
+              ${
+                authed
+                  ? `<td class="center col-actions no-print satpel-tint">
+                      <div class="row-actions">
+                        <button class="btn-icon" data-w-edit="${esc(r.id)}" title="Edit kegiatan">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                        </button>
+                        <button class="btn-icon delete" data-w-delete="${esc(r.id)}" title="Hapus kegiatan">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+                        </button>
+                      </div>
+                    </td>`
+                  : ''
+              }
+            </tr>
+          `;
+        });
+      });
+
+      const totalPeserta = filtered.reduce((acc, r) => acc + (r.peserta || 0), 0);
+      tableBodyHtml = `
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th class="center">No</th>
+              <th>Satuan Pelaksana</th>
+              <th>Nama Kegiatan</th>
+              <th>Tanggal Kegiatan</th>
+              <th>Waktu</th>
+              <th>Lokasi</th>
+              <th class="center">Jumlah Peserta</th>
+              ${authed ? '<th class="center col-actions no-print">Aksi</th>' : ''}
+            </tr>
+          </thead>
+          <tbody>${tbody}</tbody>
+          <tfoot>
+            <tr>
+              <td colspan="6">TOTAL (${fmtNum(filtered.length)} Kegiatan Terjadwal)</td>
+              <td class="center tabular">${fmtNum(totalPeserta)}</td>
+              ${authed ? '<td class="no-print"></td>' : ''}
+            </tr>
+          </tfoot>
+        </table>
+      `;
+    } else {
+      const tbody = filtered
+        .map((r, i) => {
+          const s = WEEKLY_SATPEL_MAP[r.satpel];
+          return `
+            <tr>
+              <td class="center tabular" style="width:46px;color:var(--text-muted)">${i + 1}</td>
+              <td><span class="wsatpel-chip" style="background:${s.bg};color:${s.color};border-color:${s.border}">${esc(s.shortName)}</span></td>
+              <td>
+                <span style="font-weight:600;color:var(--navy)">${esc(r.namaKegiatan)}</span>
+                <div style="font-size:11px;color:var(--text-muted);margin-top:2px">${esc(MONTH_MAP[r.bulan].name)} · ${esc(WEEK_MAP[r.minggu].label)}</div>
+              </td>
+              <td style="font-size:12.5px">${esc(r.tanggal)}</td>
+              <td style="font-size:12.5px">${esc(r.waktu)}</td>
+              <td style="font-size:12.5px">${esc(r.lokasi)}</td>
+              <td class="center tabular" style="font-weight:700">${r.peserta !== null && r.peserta > 0 ? fmtNum(r.peserta) : '-'}</td>
+              ${
+                authed
+                  ? `<td class="center col-actions no-print">
+                      <div class="row-actions">
+                        <button class="btn-icon" data-w-edit="${esc(r.id)}" title="Edit kegiatan">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                        </button>
+                        <button class="btn-icon delete" data-w-delete="${esc(r.id)}" title="Hapus kegiatan">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+                        </button>
+                      </div>
+                    </td>`
+                  : ''
+              }
+            </tr>
+          `;
+        })
+        .join('');
+
+      const totalPeserta = filtered.reduce((acc, r) => acc + (r.peserta || 0), 0);
+      tableBodyHtml = `
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th class="center">No</th>
+              <th>Satuan Pelaksana</th>
+              <th>Nama Kegiatan</th>
+              <th>Tanggal Kegiatan</th>
+              <th>Waktu</th>
+              <th>Lokasi</th>
+              <th class="center">Jumlah Peserta</th>
+              ${authed ? '<th class="center col-actions no-print">Aksi</th>' : ''}
+            </tr>
+          </thead>
+          <tbody>${tbody}</tbody>
+          <tfoot>
+            <tr>
+              <td colspan="6">TOTAL (${fmtNum(filtered.length)} Kegiatan Terjadwal)</td>
+              <td class="center tabular">${fmtNum(totalPeserta)}</td>
+              ${authed ? '<td class="no-print"></td>' : ''}
+            </tr>
+          </tfoot>
+        </table>
+      `;
+    }
+
+    el.viewRoot.innerHTML = `
+      ${
+        !authed
+          ? `<div class="readonly-banner no-print">
+              <div class="readonly-banner-left">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                <span><strong>Mode Lihat Saja</strong> — Login sebagai admin untuk menambah, mengedit, atau menghapus jadwal kegiatan mingguan.</span>
+              </div>
+              <button type="button" class="btn btn-sm btn-auth-login" id="btnBannerLogin">Login Admin</button>
+            </div>`
+          : ''
+      }
+
+      <section class="weekly-banner">
+        <div>
+          <h2>JADWAL KEGIATAN UPT. PUSAT PENGEMBANGAN KOMPETENSI DAN KEBIJAKAN PUBLIK</h2>
+          <p>BPSDM Provinsi DKI Jakarta · Rekap Kegiatan Mingguan per Satuan Pelaksana</p>
+        </div>
+        <div class="weekly-period-pill">${esc(periodLabel)}</div>
+      </section>
+
+      <section class="weekly-satpel-grid">${satpelCardsHtml}</section>
+
+      <section class="card">
+        <div class="toolbar no-print">
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="text" id="wSearchInput" value="${esc(state.wSearch)}" placeholder="Cari nama kegiatan, lokasi, waktu, atau satuan pelaksana..." />
+          </div>
+
+          <select class="filter-select" id="wFilterSatpel">
+            <option value="all" ${state.wSatpel === 'all' ? 'selected' : ''}>Semua Satuan Pelaksana</option>
+            ${WEEKLY_SATPEL.map((s) => `<option value="${s.id}" ${state.wSatpel === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
+          </select>
+
+          <select class="filter-select" id="wFilterBulan">
+            <option value="all" ${state.wBulan === 'all' ? 'selected' : ''}>Semua Bulan</option>
+            ${META.months.map((m) => `<option value="${m.id}" ${String(state.wBulan) === String(m.id) ? 'selected' : ''}>${m.name}</option>`).join('')}
+          </select>
+
+          <select class="filter-select" id="wFilterMinggu">
+            <option value="all" ${state.wMinggu === 'all' ? 'selected' : ''}>Semua Minggu</option>
+            ${WEEKS.map((w) => `<option value="${w.id}" ${String(state.wMinggu) === String(w.id) ? 'selected' : ''}>${w.label}</option>`).join('')}
+          </select>
+
+          <div class="view-toggle">
+            <button type="button" data-wmode="grouped" class="${state.wGroupBySatpel ? 'active' : ''}">Grup Satpel</button>
+            <button type="button" data-wmode="flat" class="${!state.wGroupBySatpel ? 'active' : ''}">Tabel Biasa</button>
+          </div>
+        </div>
+
+        <div class="info-bar">
+          <div>Menampilkan <strong>${fmtNum(filtered.length)}</strong> kegiatan untuk <strong>${esc(periodLabel)}</strong></div>
+          ${
+            state.wSearch || state.wSatpel !== 'all' || state.wBulan !== 'all' || state.wMinggu !== 'all'
+              ? `<button class="btn btn-sm no-print" id="wClearFilters">Reset Filter</button>`
+              : ''
+          }
+        </div>
+
+        <div class="table-wrap">${tableBodyHtml}</div>
+      </section>
+    `;
+
+    // Bind weekly controls
+    document.getElementById('btnBannerLogin')?.addEventListener('click', () => openLoginModal());
+    el.viewRoot.querySelectorAll('.weekly-satpel-card[data-wsatpel-card]').forEach((card) => {
+      card.addEventListener('click', () => {
+        const sid = card.dataset.wsatpelCard;
+        state.wSatpel = state.wSatpel === sid ? 'all' : sid;
+        renderWeeklyPage();
+      });
+    });
+
+    const wSearch = document.getElementById('wSearchInput');
+    if (wSearch) {
+      let timer;
+      wSearch.addEventListener('input', (e) => {
+        clearTimeout(timer);
+        const val = e.target.value;
+        timer = setTimeout(() => {
+          state.wSearch = val;
+          const pos = e.target.selectionStart;
+          renderWeeklyPage();
+          const nw = document.getElementById('wSearchInput');
+          if (nw) {
+            nw.focus();
+            nw.setSelectionRange(pos, pos);
+          }
+        }, 120);
+      });
+    }
+
+    document.getElementById('wFilterSatpel')?.addEventListener('change', (e) => {
+      state.wSatpel = e.target.value;
+      renderWeeklyPage();
+    });
+    document.getElementById('wFilterBulan')?.addEventListener('change', (e) => {
+      state.wBulan = e.target.value;
+      renderWeeklyPage();
+    });
+    document.getElementById('wFilterMinggu')?.addEventListener('change', (e) => {
+      state.wMinggu = e.target.value;
+      renderWeeklyPage();
+    });
+    document.getElementById('wClearFilters')?.addEventListener('click', () => {
+      state.wSearch = '';
+      state.wSatpel = 'all';
+      state.wBulan = 'all';
+      state.wMinggu = 'all';
+      renderWeeklyPage();
+    });
+    el.viewRoot.querySelectorAll('.view-toggle button[data-wmode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.wGroupBySatpel = btn.dataset.wmode === 'grouped';
+        renderWeeklyPage();
+      });
+    });
+    el.viewRoot.querySelectorAll('[data-w-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => openWeeklyModal(btn.dataset.wEdit));
+    });
+    el.viewRoot.querySelectorAll('[data-w-delete]').forEach((btn) => {
+      btn.addEventListener('click', () => promptDeleteWeekly(btn.dataset.wDelete));
+    });
+  }
+
+  function refreshWeeklyDatalist() {
+    const names = [];
+    state.years.forEach((yr) => {
+      getWeeklyRecords(yr).forEach((r) => names.push(r.namaKegiatan));
+    });
+    const uniq = Array.from(new Set(names)).sort((a, b) => a.localeCompare(b, 'id'));
+    if (el.weeklyActivityList) {
+      el.weeklyActivityList.innerHTML = uniq.map((n) => `<option value="${esc(n)}"></option>`).join('');
+    }
+  }
+
+  function openWeeklyModal(id = null) {
+    if (!requireAuth(id ? 'Login sebagai admin untuk mengedit jadwal mingguan.' : 'Login sebagai admin untuk menambah jadwal mingguan.', () => openWeeklyModal(id))) return;
+    el.weeklyFormError.classList.remove('visible');
+    el.weeklyFormError.textContent = '';
+    refreshWeeklyDatalist();
+
+    el.wFieldTahun.innerHTML = state.years.map((yr) => `<option value="${yr}">${yr}</option>`).join('');
+    el.wFieldBulan.innerHTML = META.months.map((m) => `<option value="${m.id}">${m.name}</option>`).join('');
+
+    if (id) {
+      const rec = getWeeklyRecords().find((r) => r.id === id);
+      if (!rec) return;
+      el.weeklyModalTitle.textContent = `Edit Jadwal Kegiatan (${rec.tahun})`;
+      el.wFieldId.value = rec.id;
+      el.wFieldTahun.value = String(rec.tahun);
+      el.wFieldSatpel.value = rec.satpel;
+      el.wFieldBulan.value = String(rec.bulan);
+      el.wFieldMinggu.value = String(rec.minggu);
+      el.wFieldNama.value = rec.namaKegiatan;
+      el.wFieldTanggal.value = rec.tanggal;
+      el.wFieldWaktu.value = rec.waktu;
+      el.wFieldLokasi.value = rec.lokasi;
+      el.wFieldPeserta.value = rec.peserta !== null ? rec.peserta : '';
+    } else {
+      el.weeklyModalTitle.textContent = `Tambah Jadwal Kegiatan (${state.activeYear})`;
+      el.weeklyForm.reset();
+      el.wFieldId.value = '';
+      el.wFieldTahun.value = String(state.activeYear);
+      el.wFieldSatpel.value = state.wSatpel !== 'all' ? state.wSatpel : 'sosial_kultural';
+      el.wFieldBulan.value = state.wBulan !== 'all' ? state.wBulan : String(new Date().getMonth() + 1);
+      el.wFieldMinggu.value = state.wMinggu !== 'all' ? state.wMinggu : '1';
+      el.wFieldWaktu.value = '07.30 – 16.15 WIB';
+    }
+    closeWCalendarPanel();
+    el.weeklyModal.classList.add('open');
+    setTimeout(() => el.wFieldNama.focus(), 80);
+  }
+
+  function closeWeeklyModal() {
+    closeWCalendarPanel();
+    el.weeklyModal.classList.remove('open');
+  }
+
+  function handleWeeklySubmit(e) {
+    e.preventDefault();
+    const nama = el.wFieldNama.value.trim();
+    const tanggal = el.wFieldTanggal.value.trim();
+    const waktu = el.wFieldWaktu.value.trim();
+    const lokasi = el.wFieldLokasi.value.trim();
+    const pesertaStr = el.wFieldPeserta.value.trim();
+
+    if (!nama || !tanggal || !waktu || !lokasi) {
+      el.weeklyFormError.textContent = 'Nama kegiatan, tanggal, waktu, dan lokasi wajib diisi.';
+      el.weeklyFormError.classList.add('visible');
+      return;
+    }
+
+    const targetYear = state.years.includes(Number(el.wFieldTahun.value))
+      ? Number(el.wFieldTahun.value)
+      : state.activeYear;
+
+    const payload = normalizeWeeklyRecord(
+      {
+        tahun: targetYear,
+        satpel: el.wFieldSatpel.value,
+        bulan: Number(el.wFieldBulan.value),
+        minggu: Number(el.wFieldMinggu.value),
+        namaKegiatan: nama,
+        tanggal,
+        waktu,
+        lokasi,
+        peserta: pesertaStr === '' ? null : Number(pesertaStr),
+      },
+      targetYear
+    );
+
+    const id = el.wFieldId.value;
+    if (id) {
+      const oldList = getWeeklyRecords(state.activeYear);
+      const idx = oldList.findIndex((r) => r.id === id);
+      if (idx !== -1) {
+        if (targetYear !== state.activeYear) {
+          oldList.splice(idx, 1);
+          getWeeklyRecords(targetYear).push({ ...payload, id });
+          state.activeYear = targetYear;
+          try { localStorage.setItem(ACTIVE_YEAR_KEY, String(targetYear)); } catch (err) { /* ignore */ }
+          toast(`Jadwal dipindahkan ke Tahun ${targetYear}.`, 'success');
+        } else {
+          oldList[idx] = { ...payload, id };
+          toast('Jadwal kegiatan berhasil diperbarui.', 'success');
+        }
+      }
+    } else {
+      getWeeklyRecords(targetYear).push(payload);
+      if (targetYear !== state.activeYear) {
+        state.activeYear = targetYear;
+        try { localStorage.setItem(ACTIVE_YEAR_KEY, String(targetYear)); } catch (err) { /* ignore */ }
+      }
+      toast('Jadwal kegiatan mingguan berhasil ditambahkan.', 'success');
+    }
+
+    saveWeeklyRecords();
+    closeWeeklyModal();
+    render();
+  }
+
+  function promptDeleteWeekly(id) {
+    if (!requireAuth('Login sebagai admin untuk menghapus jadwal mingguan.', () => promptDeleteWeekly(id))) return;
+    const yr = state.activeYear;
+    const list = getWeeklyRecords(yr);
+    const rec = list.find((r) => r.id === id);
+    if (!rec) return;
+    openConfirm(
+      'Hapus Jadwal Kegiatan?',
+      `Anda akan menghapus "${rec.namaKegiatan}" (${rec.tanggal}).`,
+      () => {
+        const idx = list.findIndex((r) => r.id === id);
+        if (idx === -1) return;
+        const [removed] = list.splice(idx, 1);
+        saveWeeklyRecords();
+        render();
+        toast(`"${removed.namaKegiatan}" dihapus.`, 'danger', () => {
+          getWeeklyRecords(yr).splice(idx, 0, removed);
+          saveWeeklyRecords();
+          render();
+          toast('Jadwal berhasil dikembalikan.', 'success');
+        });
+      }
+    );
+  }
+
+  function exportWeeklyExcel() {
+    const rows = getFilteredWeeklyRecords();
+    const periodLabel = getWeeklyPeriodLabel();
+    let rowNum = 0;
+    let bodyHtml = '';
+    WEEKLY_SATPEL.forEach((s) => {
+      const items = rows.filter((r) => r.satpel === s.id);
+      if (items.length === 0) return;
+      items.forEach((r, idx) => {
+        rowNum++;
+        bodyHtml += `<tr style="background:${s.excelBg}">
+          <td style="text-align:center">${rowNum}</td>
+          ${idx === 0 ? `<td rowspan="${items.length}" style="vertical-align:middle;font-weight:bold">${esc(s.name)}</td>` : ''}
+          <td>${esc(r.namaKegiatan)}</td>
+          <td>${esc(r.tanggal)}</td>
+          <td>${esc(r.waktu)}</td>
+          <td>${esc(r.lokasi)}</td>
+          <td style="text-align:center">${r.peserta !== null && r.peserta > 0 ? r.peserta : ''}</td>
+        </tr>`;
+      });
+    });
+
+    const doc = `
+      <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+      <head><meta charset="UTF-8"><style>
+        table { border-collapse: collapse; font-family: Calibri, Arial, sans-serif; font-size: 11pt; }
+        th, td { border: 1px solid #334155; padding: 6px 8px; }
+        th { background: #FFFF00; color: #000000; font-weight: bold; text-align: center; }
+        h2, h3 { font-family: Calibri, Arial, sans-serif; text-align: center; margin: 2px 0; }
+      </style></head>
+      <body>
+        <h2>JADWAL KEGIATAN UPT. PUSAT PENGEMBANGAN KOMPETENSI DAN KEBIJAKAN PUBLIK</h2>
+        <h3>BPSDM PROVINSI DKI JAKARTA</h3>
+        <h3>${esc(periodLabel)}</h3>
+        <br/>
+        <table>
+          <thead>
+            <tr>
+              <th>NO</th>
+              <th>SATUAN PELAKSANA</th>
+              <th>NAMA KEGIATAN</th>
+              <th>TANGGAL KEGIATAN</th>
+              <th>WAKTU</th>
+              <th>LOKASI</th>
+              <th>JUMLAH PESERTA</th>
+            </tr>
+          </thead>
+          <tbody>${bodyHtml}</tbody>
+        </table>
+      </body></html>
+    `;
+
+    downloadBlob(
+      new Blob(['\ufeff', doc], { type: 'application/vnd.ms-excel;charset=utf-8' }),
+      `jadwal-kegiatan-upt-ppkkp-${state.activeYear}.xls`
+    );
+    toast('Jadwal Kegiatan Mingguan (.xls) berhasil diunduh.', 'success');
+  }
+
   // ==================== DATA TABLE PAGE ====================
   function renderDataPage() {
     const filtered = getFilteredRecords();
@@ -1287,6 +2409,17 @@
     const isGroupedMode = state.view === 'grouped' || state.tableMode === 'pelatihan';
 
     el.viewRoot.innerHTML = `
+      ${
+        !isAuthenticated()
+          ? `<div class="readonly-banner no-print">
+              <div class="readonly-banner-left">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                <span><strong>Mode Lihat Saja</strong> — Login sebagai admin untuk menambah, mengedit, atau menghapus data.</span>
+              </div>
+              <button type="button" class="btn btn-sm btn-auth-login" id="btnBannerLogin">Login Admin</button>
+            </div>`
+          : ''
+      }
       ${renderKpiStrip(stats, false)}
 
       <section class="card">
@@ -1402,6 +2535,7 @@
     }
 
     const showSatpelCol = ['all', 'tidak_lulus'].includes(state.view);
+    const authed = isAuthenticated();
 
     const body = rows
       .map((r, i) => {
@@ -1428,20 +2562,28 @@
             </td>
             <td style="max-width:190px;font-size:12px;color:${tidakLulus > 0 ? 'var(--danger)' : 'var(--text-muted)'}">${esc(r.keterangan || '-')}</td>
             <td class="center no-print">
-              <button class="eval-toggle ${r.sudahEvaluasi ? 'done' : ''}" data-toggle-eval="${esc(r.id)}" title="Klik untuk ubah status evaluasi">
-                ${r.sudahEvaluasi ? '✓ Sudah' : 'Belum'}
-              </button>
+              ${
+                authed
+                  ? `<button class="eval-toggle ${r.sudahEvaluasi ? 'done' : ''}" data-toggle-eval="${esc(r.id)}" title="Klik untuk ubah status evaluasi">
+                      ${r.sudahEvaluasi ? '✓ Sudah' : 'Belum'}
+                    </button>`
+                  : `<span class="eval-static ${r.sudahEvaluasi ? 'done' : ''}">${r.sudahEvaluasi ? '✓ Sudah' : 'Belum'}</span>`
+              }
             </td>
-            <td class="center col-actions no-print">
-              <div class="row-actions">
-                <button class="btn-icon" data-edit="${esc(r.id)}" title="Edit data">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                </button>
-                <button class="btn-icon delete" data-delete="${esc(r.id)}" title="Hapus data">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
-                </button>
-              </div>
-            </td>
+            ${
+              authed
+                ? `<td class="center col-actions no-print">
+                    <div class="row-actions">
+                      <button class="btn-icon" data-edit="${esc(r.id)}" title="Edit data">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                      </button>
+                      <button class="btn-icon delete" data-delete="${esc(r.id)}" title="Hapus data">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+                      </button>
+                    </div>
+                  </td>`
+                : ''
+            }
           </tr>
         `;
       })
@@ -1461,7 +2603,7 @@
             <th class="num sortable ${state.sortKey === 'pct' ? 'sorted' : ''}" data-sort="pct">Persentase ${sortArrow('pct')}</th>
             <th>Keterangan</th>
             <th class="center no-print">Evaluasi</th>
-            <th class="center col-actions no-print">Aksi</th>
+            ${authed ? '<th class="center col-actions no-print">Aksi</th>' : ''}
           </tr>
         </thead>
         <tbody>${body}</tbody>
@@ -1472,7 +2614,7 @@
             <td class="num tabular">${fmtNum(stats.lulus)}</td>
             <td class="num tabular">${fmtNum(stats.tidakLulus)}</td>
             <td class="num tabular">${fmtPct(stats.lulus, stats.peserta, 2)}</td>
-            <td colspan="3"></td>
+            <td colspan="${authed ? 3 : 2}"></td>
           </tr>
         </tfoot>
       </table>
@@ -1548,14 +2690,18 @@
               <td class="num tabular" style="color:${tl > 0 ? 'var(--danger)' : 'var(--text-muted)'}">${fmtNum(tl)}</td>
               <td class="num"><span class="badge ${pctBadgeClass(p)} tabular">${fmtPct(item.lulus, item.peserta, 1)}</span></td>
               <td class="center no-print">
-                <div class="row-actions">
-                  <button class="btn-icon" data-edit="${esc(item.id)}" title="Edit angkatan">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                  </button>
-                  <button class="btn-icon delete" data-delete="${esc(item.id)}" title="Hapus angkatan">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
-                  </button>
-                </div>
+                ${
+                  isAuthenticated()
+                    ? `<div class="row-actions">
+                        <button class="btn-icon" data-edit="${esc(item.id)}" title="Edit angkatan">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                        </button>
+                        <button class="btn-icon delete" data-delete="${esc(item.id)}" title="Hapus angkatan">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+                        </button>
+                      </div>`
+                    : `<span class="eval-static ${item.sudahEvaluasi ? 'done' : ''}">${item.sudahEvaluasi ? '✓ Sudah' : 'Belum'}</span>`
+                }
               </td>
             </tr>
           `;
@@ -1594,6 +2740,7 @@
   }
 
   function bindTableControls(filteredRows) {
+    document.getElementById('btnBannerLogin')?.addEventListener('click', () => openLoginModal());
     const searchInput = document.getElementById('searchInput');
     if (searchInput) {
       let timer;
@@ -1698,6 +2845,7 @@
     el.viewRoot.querySelectorAll('[data-toggle-eval]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
+        if (!requireAuth('Login sebagai admin untuk mengubah status evaluasi.')) return;
         const rec = getYearRecords().find((r) => r.id === btn.dataset.toggleEval);
         if (!rec) return;
         rec.sudahEvaluasi = !rec.sudahEvaluasi;
@@ -1754,6 +2902,7 @@
   }
 
   function openRecordModal(id = null) {
+    if (!requireAuth(id ? 'Login sebagai admin untuk mengedit data pelatihan.' : 'Login sebagai admin untuk menambahkan data pelatihan.', () => openRecordModal(id))) return;
     el.recordFormError.classList.remove('visible');
     el.recordFormError.textContent = '';
 
@@ -1923,7 +3072,7 @@
   }
 
   function populateCalendarSelects() {
-    el.calMonthSelect.innerHTML = META.months
+    const monthOpts = META.months
       .map((m, idx) => `<option value="${idx}">${m.name}</option>`)
       .join('');
     const yearSet = new Set([2025, 2026, 2027, 2028, 2029, ...state.years]);
@@ -1932,9 +3081,173 @@
       yearSet.add(y + 1);
     });
     const years = Array.from(yearSet).sort((a, b) => a - b);
-    el.calYearSelect.innerHTML = years
-      .map((y) => `<option value="${y}">${y}</option>`)
-      .join('');
+    const yearOpts = years.map((y) => `<option value="${y}">${y}</option>`).join('');
+    el.calMonthSelect.innerHTML = monthOpts;
+    el.calYearSelect.innerHTML = yearOpts;
+    if (el.wCalMonthSelect) el.wCalMonthSelect.innerHTML = monthOpts;
+    if (el.wCalYearSelect) el.wCalYearSelect.innerHTML = yearOpts;
+  }
+
+  const wCalState = {
+    open: false,
+    viewYear: 2026,
+    viewMonth: 0,
+    startDate: null,
+    endDate: null,
+    hoverDate: null,
+  };
+
+  function openWCalendarPanel() {
+    const formYear = Number(el.wFieldTahun.value) || state.activeYear;
+    const formMonthIdx = Math.max(0, Math.min(11, (Number(el.wFieldBulan.value) || 1) - 1));
+    const parsed = parseScheduleText(el.wFieldTanggal.value, formYear);
+    wCalState.startDate = parsed.startDate;
+    wCalState.endDate = parsed.endDate;
+    wCalState.hoverDate = null;
+
+    if (parsed.startDate) {
+      wCalState.viewYear = parsed.startDate.getFullYear();
+      wCalState.viewMonth = parsed.startDate.getMonth();
+    } else {
+      wCalState.viewYear = formYear;
+      wCalState.viewMonth = formMonthIdx;
+    }
+
+    wCalState.open = true;
+    el.wCalendarPanel.hidden = false;
+    el.wBtnToggleCalendar.classList.add('active');
+    el.wBtnToggleCalendar.setAttribute('aria-expanded', 'true');
+    renderWCalendar();
+    setTimeout(() => {
+      el.wCalendarPanel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }, 30);
+  }
+
+  function closeWCalendarPanel() {
+    wCalState.open = false;
+    if (el.wCalendarPanel) el.wCalendarPanel.hidden = true;
+    if (el.wBtnToggleCalendar) {
+      el.wBtnToggleCalendar.classList.remove('active');
+      el.wBtnToggleCalendar.setAttribute('aria-expanded', 'false');
+    }
+    wCalState.hoverDate = null;
+  }
+
+  function renderWCalendar() {
+    if (!wCalState.open) return;
+
+    if (![...el.wCalYearSelect.options].some((o) => Number(o.value) === wCalState.viewYear)) {
+      const opt = document.createElement('option');
+      opt.value = String(wCalState.viewYear);
+      opt.textContent = String(wCalState.viewYear);
+      el.wCalYearSelect.appendChild(opt);
+    }
+    el.wCalMonthSelect.value = String(wCalState.viewMonth);
+    el.wCalYearSelect.value = String(wCalState.viewYear);
+
+    el.wCalStartText.textContent = formatShortDate(wCalState.startDate);
+    el.wCalEndText.textContent = wCalState.endDate
+      ? formatShortDate(wCalState.endDate)
+      : wCalState.startDate
+      ? formatShortDate(wCalState.startDate)
+      : 'Pilih tanggal';
+    el.wCalStartChip.classList.toggle('active', Boolean(wCalState.startDate));
+    el.wCalEndChip.classList.toggle('active', Boolean(wCalState.endDate));
+
+    if (!wCalState.startDate) {
+      el.wCalStepHint.textContent = 'Klik tanggal mulai';
+    } else if (!wCalState.endDate) {
+      el.wCalStepHint.textContent = 'Klik tanggal selesai';
+    } else {
+      el.wCalStepHint.textContent = sameDay(wCalState.startDate, wCalState.endDate)
+        ? '1 hari dipilih'
+        : `${Math.round((dateTime(wCalState.endDate) - dateTime(wCalState.startDate)) / 86400000) + 1} hari dipilih`;
+    }
+
+    const firstOfMonth = makeLocalDate(wCalState.viewYear, wCalState.viewMonth, 1);
+    const startOffset = (firstOfMonth.getDay() + 6) % 7;
+    const gridStart = makeLocalDate(wCalState.viewYear, wCalState.viewMonth, 1 - startOffset);
+    const today = new Date();
+    const todayLocal = makeLocalDate(today.getFullYear(), today.getMonth(), today.getDate());
+    const startMs = dateTime(wCalState.startDate);
+    const endMs = dateTime(wCalState.endDate);
+    const hoverMs = dateTime(wCalState.hoverDate);
+
+    let html = '';
+    for (let i = 0; i < 42; i++) {
+      const d = makeLocalDate(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i);
+      const ms = d.getTime();
+      const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const cls = ['cal-day'];
+      if (d.getMonth() !== wCalState.viewMonth) cls.push('other-month');
+      const dow = d.getDay();
+      if (dow === 0 || dow === 6) cls.push('weekend');
+      if (sameDay(d, todayLocal)) cls.push('today');
+
+      const hasFullRange = wCalState.startDate && wCalState.endDate && startMs !== endMs;
+      if (wCalState.startDate && ms === startMs) {
+        cls.push('selected-start');
+        if (hasFullRange) cls.push('has-range');
+      }
+      if (wCalState.endDate && ms === endMs) {
+        cls.push('selected-end');
+        if (hasFullRange) cls.push('has-range');
+      }
+      if (hasFullRange && ms > startMs && ms < endMs) {
+        cls.push('in-range');
+      } else if (wCalState.startDate && !wCalState.endDate && wCalState.hoverDate) {
+        const lo = Math.min(startMs, hoverMs);
+        const hi = Math.max(startMs, hoverMs);
+        if (ms > lo && ms < hi) cls.push('in-range-preview');
+      }
+
+      html += `<button type="button" class="${cls.join(' ')}" data-date="${iso}">${d.getDate()}</button>`;
+    }
+    el.wCalDaysGrid.innerHTML = html;
+
+    el.wCalDaysGrid.querySelectorAll('.cal-day').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const [yy, mm, dd] = btn.dataset.date.split('-').map(Number);
+        const picked = makeLocalDate(yy, mm - 1, dd);
+
+        if (!wCalState.startDate || (wCalState.startDate && wCalState.endDate)) {
+          wCalState.startDate = picked;
+          wCalState.endDate = null;
+          wCalState.hoverDate = null;
+        } else {
+          if (dateTime(picked) < dateTime(wCalState.startDate)) {
+            wCalState.endDate = wCalState.startDate;
+            wCalState.startDate = picked;
+          } else {
+            wCalState.endDate = picked;
+          }
+          wCalState.hoverDate = null;
+        }
+
+        el.wFieldTanggal.value = formatIndonesianSchedule(wCalState.startDate, wCalState.endDate || wCalState.startDate);
+        el.wFieldBulan.value = String(wCalState.startDate.getMonth() + 1);
+        el.wFieldMinggu.value = String(Math.min(5, Math.ceil(wCalState.startDate.getDate() / 7)));
+        if (picked.getMonth() !== wCalState.viewMonth || picked.getFullYear() !== wCalState.viewYear) {
+          wCalState.viewMonth = picked.getMonth();
+          wCalState.viewYear = picked.getFullYear();
+        }
+        renderWCalendar();
+      });
+
+      btn.addEventListener('mouseenter', () => {
+        if (wCalState.startDate && !wCalState.endDate) {
+          const [yy, mm, dd] = btn.dataset.date.split('-').map(Number);
+          wCalState.hoverDate = makeLocalDate(yy, mm - 1, dd);
+          el.wCalDaysGrid.querySelectorAll('.cal-day').forEach((cell) => {
+            const [cy, cm, cd] = cell.dataset.date.split('-').map(Number);
+            const cms = makeLocalDate(cy, cm - 1, cd).getTime();
+            const lo = Math.min(dateTime(wCalState.startDate), dateTime(wCalState.hoverDate));
+            const hi = Math.max(dateTime(wCalState.startDate), dateTime(wCalState.hoverDate));
+            cell.classList.toggle('in-range-preview', cms > lo && cms < hi);
+          });
+        }
+      });
+    });
   }
 
   function openCalendarPanel() {
@@ -2169,6 +3482,7 @@
   }
 
   function promptDelete(id) {
+    if (!requireAuth('Login sebagai admin untuk menghapus data pelatihan.', () => promptDelete(id))) return;
     const yearAtDelete = state.activeYear;
     const list = getYearRecords(yearAtDelete);
     const rec = list.find((r) => r.id === id);
@@ -2211,6 +3525,10 @@
   }
 
   function exportExcel() {
+    if (state.view === 'jadwal_mingguan') {
+      exportWeeklyExcel();
+      return;
+    }
     const rows = getExportRows();
     const stats = computeStats(rows);
     const title = el.printTitle.textContent;
@@ -2326,14 +3644,17 @@
 
   function exportJson() {
     const recordsByYear = {};
+    const weeklyByYear = {};
     state.years.forEach((yr) => {
       recordsByYear[yr] = getYearRecords(yr);
+      weeklyByYear[yr] = getWeeklyRecords(yr);
     });
     const payload = {
       app: 'BANGKOM JPPC',
       years: state.years.slice(),
       exportedAt: new Date().toISOString(),
       recordsByYear,
+      weeklyByYear,
     };
     downloadBlob(
       new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' }),
@@ -2386,9 +3707,13 @@
                 state.years = Array.from(yearSet).sort((a, b) => a - b);
                 incomingKeys.forEach((yr) => {
                   state.recordsByYear[yr] = cleaned[yr];
+                  if (parsed.weeklyByYear && Array.isArray(parsed.weeklyByYear[yr])) {
+                    state.weeklyByYear[yr] = parsed.weeklyByYear[yr].map((r) => normalizeWeeklyRecord(r, yr)).filter((r) => r.namaKegiatan);
+                  }
                 });
                 saveYears();
                 saveRecords();
+                saveWeeklyRecords();
                 populateCalendarSelects();
                 render();
                 toast(`Backup berhasil dipulihkan (${summaryParts.join(', ')}).`, 'success');
@@ -2565,7 +3890,96 @@
     document.getElementById('btnAddYearSidebar').addEventListener('click', openYearModal);
     document.getElementById('btnAddYearTopbar').addEventListener('click', openYearModal);
     document.getElementById('btnAddYearMenu').addEventListener('click', openYearModal);
+    document.getElementById('btnManageAccountsMenu').addEventListener('click', openAccountsModal);
+    document.getElementById('btnChangePassMenu').addEventListener('click', openPasswordModal);
     document.getElementById('btnDeleteYear').addEventListener('click', promptDeleteActiveYear);
+
+    // Accounts modal events
+    document.getElementById('closeAccountsModal').addEventListener('click', closeAccountsModal);
+    document.getElementById('doneAccountsModal').addEventListener('click', closeAccountsModal);
+    el.accountsModal.addEventListener('click', (e) => {
+      if (e.target === el.accountsModal) closeAccountsModal();
+    });
+    el.createAccountForm.addEventListener('submit', handleCreateAccountSubmit);
+
+    // Login & Change Password modal events
+    document.getElementById('closeLoginModal').addEventListener('click', closeLoginModal);
+    document.getElementById('cancelLoginModal').addEventListener('click', closeLoginModal);
+    el.loginModal.addEventListener('click', (e) => {
+      if (e.target === el.loginModal) closeLoginModal();
+    });
+    el.loginForm.addEventListener('submit', handleLoginSubmit);
+    el.btnToggleLoginEye.addEventListener('click', () => {
+      el.loginPassword.type = el.loginPassword.type === 'password' ? 'text' : 'password';
+    });
+
+    document.getElementById('closePasswordModal').addEventListener('click', closePasswordModal);
+    document.getElementById('cancelPasswordModal').addEventListener('click', closePasswordModal);
+    el.passwordModal.addEventListener('click', (e) => {
+      if (e.target === el.passwordModal) closePasswordModal();
+    });
+    el.passwordForm.addEventListener('submit', handlePasswordSubmit);
+
+    // Weekly Schedule modal events
+    document.getElementById('closeWeeklyModal').addEventListener('click', closeWeeklyModal);
+    document.getElementById('cancelWeeklyModal').addEventListener('click', closeWeeklyModal);
+    el.weeklyModal.addEventListener('click', (e) => {
+      if (e.target === el.weeklyModal) closeWeeklyModal();
+    });
+    el.weeklyForm.addEventListener('submit', handleWeeklySubmit);
+    el.wBtnToggleCalendar.addEventListener('click', () => {
+      if (wCalState.open) closeWCalendarPanel();
+      else openWCalendarPanel();
+    });
+    el.wCalPrevMonth.addEventListener('click', () => {
+      wCalState.viewMonth--;
+      if (wCalState.viewMonth < 0) {
+        wCalState.viewMonth = 11;
+        wCalState.viewYear--;
+      }
+      renderWCalendar();
+    });
+    el.wCalNextMonth.addEventListener('click', () => {
+      wCalState.viewMonth++;
+      if (wCalState.viewMonth > 11) {
+        wCalState.viewMonth = 0;
+        wCalState.viewYear++;
+      }
+      renderWCalendar();
+    });
+    el.wCalMonthSelect.addEventListener('change', (e) => {
+      wCalState.viewMonth = Number(e.target.value);
+      renderWCalendar();
+    });
+    el.wCalYearSelect.addEventListener('change', (e) => {
+      wCalState.viewYear = Number(e.target.value);
+      renderWCalendar();
+    });
+    el.wCalClearBtn.addEventListener('click', () => {
+      wCalState.startDate = null;
+      wCalState.endDate = null;
+      wCalState.hoverDate = null;
+      el.wFieldTanggal.value = '';
+      renderWCalendar();
+    });
+    el.wCalTodayBtn.addEventListener('click', () => {
+      const now = new Date();
+      wCalState.viewYear = now.getFullYear();
+      wCalState.viewMonth = now.getMonth();
+      renderWCalendar();
+    });
+    el.wCalDoneBtn.addEventListener('click', closeWCalendarPanel);
+    el.wCalDaysGrid.addEventListener('mouseleave', () => {
+      if (wCalState.startDate && !wCalState.endDate) {
+        wCalState.hoverDate = null;
+        el.wCalDaysGrid.querySelectorAll('.in-range-preview').forEach((cell) => cell.classList.remove('in-range-preview'));
+      }
+    });
+    document.querySelectorAll('.preset-chip[data-wtime]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        el.wFieldWaktu.value = chip.dataset.wtime;
+      });
+    });
     document.getElementById('closeYearModal').addEventListener('click', closeYearModal);
     document.getElementById('cancelYearModal').addEventListener('click', closeYearModal);
     el.yearModal.addEventListener('click', (e) => {
@@ -2597,7 +4011,10 @@
     });
 
     // Topbar buttons
-    document.getElementById('btnAdd').addEventListener('click', () => openRecordModal(null));
+    document.getElementById('btnAdd').addEventListener('click', () => {
+      if (state.view === 'jadwal_mingguan') openWeeklyModal(null);
+      else openRecordModal(null);
+    });
     document.getElementById('btnExportExcel').addEventListener('click', exportExcel);
     document.getElementById('btnPrint').addEventListener('click', () => window.print());
 
@@ -2610,7 +4027,10 @@
 
     document.getElementById('btnExportCsv').addEventListener('click', exportCsv);
     document.getElementById('btnExportJson').addEventListener('click', exportJson);
-    document.getElementById('btnImportTrigger').addEventListener('click', () => el.importFileInput.click());
+    document.getElementById('btnImportTrigger').addEventListener('click', () => {
+      if (!requireAuth('Login sebagai admin untuk mengimport data.', () => el.importFileInput.click())) return;
+      el.importFileInput.click();
+    });
     el.importFileInput.addEventListener('change', (e) => {
       const file = e.target.files[0];
       if (file) handleImportFile(file);
@@ -2618,6 +4038,7 @@
     });
 
     document.getElementById('btnResetData').addEventListener('click', () => {
+      if (!requireAuth('Login sebagai admin untuk mereset data.')) return;
       const y = state.activeYear;
       const is2026 = y === 2026;
       openConfirm(
@@ -2703,8 +4124,16 @@
           closeCalendarPanel();
           return;
         }
+        if (wCalState.open) {
+          closeWCalendarPanel();
+          return;
+        }
         closeRecordModal();
         closeYearModal();
+        closeLoginModal();
+        closeAccountsModal();
+        closePasswordModal();
+        closeWeeklyModal();
         closeConfirm();
         el.dataMenuDropdown.classList.remove('open');
       }
