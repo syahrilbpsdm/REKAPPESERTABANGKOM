@@ -96,6 +96,10 @@ textarea {
   left: 0;
   bottom: 0;
   z-index: 40;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
   transition: transform 0.25s ease;
 }
 
@@ -111,8 +115,9 @@ textarea {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 20px 20px 18px;
+  padding: 14px 18px 13px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
 }
 
 .brand-mark {
@@ -162,15 +167,11 @@ textarea {
 }
 
 .nav-section {
-  padding: 16px 12px 6px;
-}
-
-.nav-section {
-  padding: 16px 12px 6px;
+  padding: 10px 12px 2px;
 }
 
 .year-menu {
-  padding: 14px 12px 4px;
+  padding: 10px 12px 4px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
@@ -382,7 +383,7 @@ textarea {
   text-transform: uppercase;
   letter-spacing: 0.9px;
   color: #64748b;
-  padding: 0 10px 8px;
+  padding: 0 10px 5px;
 }
 
 .nav-item {
@@ -390,8 +391,8 @@ textarea {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 12px;
-  margin-bottom: 3px;
+  padding: 8px 12px;
+  margin-bottom: 2px;
   border: 0;
   border-radius: 10px;
   background: transparent;
@@ -458,8 +459,9 @@ textarea {
 
 .sidebar-footer {
   margin-top: auto;
-  padding: 14px 16px 18px;
+  padding: 10px 14px 14px;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
 }
 
 .snapshot-card {

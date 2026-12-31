@@ -1513,7 +1513,7 @@
         printS: `BPSDM PROVINSI DKI JAKARTA · TAHUN ${y}`,
       },
       honor_pelatihan: {
-        title: `Administrasi Honor Pelatihan`,
+        title: `Administrasi Anggaran Bangkom`,
         sub: `Pengelolaan Honor Narasumber, PPh Pasal 21, Mamin, Verifikasi Dokumen & Bukti Transfer`,
         printT: `ADMINISTRASI HONOR PELATIHAN — JPPC BPSDM`,
         printS: `Satpel Pemerintahan & Teknis · Satpel Sosial Kultural · Bendahara`,
@@ -1594,7 +1594,7 @@
         if (window.HonorModule) window.HonorModule.clearHash();
         updateHeader();
         renderOverview();
-        openLoginModal('Silakan login terlebih dahulu untuk mengakses Administrasi Honor Pelatihan.', () => {
+        openLoginModal('Silakan login terlebih dahulu untuk mengakses Administrasi Anggaran Bangkom.', () => {
           state.view = 'honor_pelatihan';
           render();
         });
@@ -4486,8 +4486,8 @@
           if (!isAuthenticated()) {
             el.sidebar.classList.remove('open');
             el.sidebarBackdrop.classList.remove('open');
-            toast('Untuk mengakses menu Administrasi Honor Pelatihan, silakan login terlebih dahulu.', 'warning');
-            openLoginModal('Untuk mengakses menu Administrasi Honor Pelatihan, silakan login terlebih dahulu.', () => {
+            toast('Untuk mengakses menu Administrasi Anggaran Bangkom, silakan login terlebih dahulu.', 'warning');
+            openLoginModal('Untuk mengakses menu Administrasi Anggaran Bangkom, silakan login terlebih dahulu.', () => {
               state.view = 'honor_pelatihan';
               if (window.HonorModule) window.HonorModule.openHome();
               render();
@@ -4670,7 +4670,7 @@
             state.view = 'overview';
             window.HonorModule.clearHash();
             render();
-            openLoginModal('Silakan login terlebih dahulu untuk mengakses Administrasi Honor Pelatihan.', () => {
+            openLoginModal('Silakan login terlebih dahulu untuk mengakses Administrasi Anggaran Bangkom.', () => {
               state.view = 'honor_pelatihan';
               render();
             });
@@ -4692,7 +4692,7 @@
           state.view = 'overview';
           window.HonorModule.clearHash();
           setTimeout(() => {
-            openLoginModal('Halaman Administrasi Honor Pelatihan wajib login terlebih dahulu.', () => {
+            openLoginModal('Halaman Administrasi Anggaran Bangkom wajib login terlebih dahulu.', () => {
               state.view = 'honor_pelatihan';
               render();
             });

@@ -535,6 +535,7 @@
     angkatanId: null,
     itemId: null,
     angkatanTab: 'narasumber', // narasumber | mamin
+    adminMode: 'bendahara', // bendahara | pemerintahan_teknis | sosial_kultural
     search: '',
     filterSatpel: 'all',
     filterStatus: 'all',
@@ -1064,7 +1065,8 @@
   // ==================== FORMS (MODALS) ====================
   function openPelatihanModal(existing = null) {
     const access = getUserAccess(deps.getSession());
-    const defaultSatpel = existing?.satpel_id || access.satpelId || 'pemerintahan_teknis';
+    const adminDefaultSatpel = access.isAdmin && ui.adminMode !== 'bendahara' ? ui.adminMode : null;
+    const defaultSatpel = existing?.satpel_id || access.satpelId || adminDefaultSatpel || 'pemerintahan_teknis';
     openModal(`
       <div class="modal modal-sm">
         <div class="modal-header">
@@ -2224,7 +2226,7 @@
         <div class="h-card">
           <div class="h-empty-state">
             <h4>Akses Dibatasi</h4>
-            <p>Menu Administrasi Honor Pelatihan hanya tersedia untuk akun Satpel Pemerintahan &amp; Teknis, Satpel Sosial Kultural, Bendahara, atau Administrator.</p>
+            <p>Menu Administrasi Anggaran Bangkom hanya tersedia untuk akun Satpel Pemerintahan &amp; Teknis, Satpel Sosial Kultural, Bendahara, atau Administrator.</p>
           </div>
         </div>`;
       return;
@@ -2238,13 +2240,22 @@
       renderItemDetail(container, access, 'narasumber');
     } else if (ui.page === 'detail_mamin') {
       renderItemDetail(container, access, 'mamin');
-    } else if (access.isBendahara) {
+    } else if (access.isBendahara || (access.isAdmin && ui.adminMode === 'bendahara')) {
       renderBendaharaDashboard(container, access);
     } else {
       renderSatpelHome(container, access);
     }
     container.querySelectorAll('[data-open-drive-settings]').forEach((b) => {
       b.addEventListener('click', openDriveSettingsModal);
+    });
+    container.querySelector('#hAdminRoleSwitch')?.addEventListener('change', (e) => {
+      ui.adminMode = e.target.value;
+      ui.page = 'home';
+      ui.pelatihanId = null;
+      ui.angkatanId = null;
+      ui.itemId = null;
+      syncHash();
+      renderPage(container);
     });
   }
 
@@ -2271,15 +2282,28 @@
     }
     return `
       <div class="h-role-banner">
-        <div><strong>Mode Administrator:</strong> Menampilkan seluruh data Administrasi Honor Pelatihan dari kedua Satpel.</div>
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${renderDrivePill()}<span class="h-badge terverifikasi">Supervisi Penuh</span></div>
+        <div>
+          <strong>Mode Administrator:</strong>
+          ${ui.adminMode === 'bendahara' ? 'Menampilkan Dashboard Bendahara (verifikasi & pembayaran semua Satpel).' : `Masuk sebagai tampilan <strong>${esc(SATPEL_INFO[ui.adminMode]?.name || 'Satpel')}</strong>.`}
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <label for="hAdminRoleSwitch" style="font-size:12px;font-weight:700;color:var(--navy)">Masuk Sebagai:</label>
+          <select id="hAdminRoleSwitch" style="height:30px;padding:0 10px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:#fff;font-size:12px;font-weight:700;color:var(--navy)">
+            <option value="bendahara" ${ui.adminMode === 'bendahara' ? 'selected' : ''}>Bendahara (Semua Pengajuan)</option>
+            <option value="pemerintahan_teknis" ${ui.adminMode === 'pemerintahan_teknis' ? 'selected' : ''}>Satpel Pemerintahan &amp; Teknis</option>
+            <option value="sosial_kultural" ${ui.adminMode === 'sosial_kultural' ? 'selected' : ''}>Satpel Sosial Kultural</option>
+          </select>
+          ${renderDrivePill()}
+          <span class="h-badge terverifikasi">Supervisi Penuh</span>
+        </div>
       </div>`;
   }
 
   function renderSatpelHome(container, access) {
+    const effectiveSatpel = access.isSatpel ? access.satpelId : (access.isAdmin && ui.adminMode !== 'bendahara' ? ui.adminMode : null);
     let list = data.pelatihan.slice();
-    if (access.isSatpel) {
-      list = list.filter((p) => p.satpel_id === access.satpelId);
+    if (effectiveSatpel) {
+      list = list.filter((p) => p.satpel_id === effectiveSatpel);
     } else if (ui.filterSatpel !== 'all') {
       list = list.filter((p) => p.satpel_id === ui.filterSatpel);
     }
@@ -2288,8 +2312,8 @@
       list = list.filter((p) => p.namaPelatihan.toLowerCase().includes(q));
     }
 
-    const scopeNar = data.narasumber.filter((n) => access.isAdmin || n.satpel_id === access.satpelId);
-    const scopeMam = data.mamin.filter((m) => access.isAdmin || m.satpel_id === access.satpelId);
+    const scopeNar = data.narasumber.filter((n) => !effectiveSatpel || n.satpel_id === effectiveSatpel);
+    const scopeMam = data.mamin.filter((m) => !effectiveSatpel || m.satpel_id === effectiveSatpel);
     const totalBruto = scopeNar.reduce((s, n) => s + (n.honorKotor || 0), 0);
     const totalPajak = scopeNar.reduce((s, n) => s + (n.potonganPPh || 0), 0);
     const totalNetto = scopeNar.reduce((s, n) => s + (n.honorNetto || 0), 0);
@@ -2300,7 +2324,7 @@
       ${renderRoleBanner(access)}
       <div class="h-hero-bar">
         <div class="h-hero-info">
-          <h2>Administrasi Honor Pelatihan</h2>
+          <h2>Administrasi Anggaran Bangkom</h2>
           <p>Kelola Pelatihan → Angkatan → Honor Narasumber &amp; Makan/Minum (Mamin) secara berjenjang.</p>
         </div>
         <div class="h-hero-actions">
@@ -2462,21 +2486,11 @@
 
     container.innerHTML = `
       ${renderRoleBanner(access)}
-      <div class="h-kpi-grid">
+      <div class="h-kpi-grid cols-6">
         <div class="h-kpi-card">
           <div class="k-label">Honor Kotor (Bruto)</div>
           <div class="k-value">${fmtRp(bruto)}</div>
           <div class="k-sub">${narFiltered.length} item narasumber</div>
-        </div>
-        <div class="h-kpi-card">
-          <div class="k-label">Total Kotor Mamin</div>
-          <div class="k-value">${fmtRp(maminBrutoSum)}</div>
-          <div class="k-sub">${mamFiltered.length} item mamin (sebelum PPh 23)</div>
-        </div>
-        <div class="h-kpi-card">
-          <div class="k-label">Total PPh 21 &amp; PPh 23</div>
-          <div class="k-value danger">${fmtRp(pajak + maminPajakSum)}</div>
-          <div class="k-sub">PPh 21: ${fmtRp(pajak)} · PPh 23: ${fmtRp(maminPajakSum)}</div>
         </div>
         <div class="h-kpi-card">
           <div class="k-label">Total Netto Narasumber</div>
@@ -2484,9 +2498,24 @@
           <div class="k-sub">Siap / sudah ditransfer</div>
         </div>
         <div class="h-kpi-card">
+          <div class="k-label">Total Kotor Mamin</div>
+          <div class="k-value">${fmtRp(maminBrutoSum)}</div>
+          <div class="k-sub">${mamFiltered.length} item (sebelum PPh 23)</div>
+        </div>
+        <div class="h-kpi-card">
           <div class="k-label">Total Netto Mamin</div>
           <div class="k-value pt">${fmtRp(maminSum)}</div>
-          <div class="k-sub">${mamFiltered.length} item mamin (setelah PPh 23 2%)</div>
+          <div class="k-sub">${mamFiltered.length} item (setelah PPh 23 2%)</div>
+        </div>
+        <div class="h-kpi-card">
+          <div class="k-label">Total PPh 21 &amp; PPh 23</div>
+          <div class="k-value danger">${fmtRp(pajak + maminPajakSum)}</div>
+          <div class="k-sub">PPh 21: ${fmtRp(pajak)} · PPh 23: ${fmtRp(maminPajakSum)}</div>
+        </div>
+        <div class="h-kpi-card">
+          <div class="k-label">Total Anggaran Keluar</div>
+          <div class="k-value">${fmtRp(bruto + maminBrutoSum)}</div>
+          <div class="k-sub">Honor Kotor + Mamin Kotor</div>
         </div>
       </div>
 
@@ -2624,7 +2653,7 @@
 
     container.innerHTML = `
       <div class="h-breadcrumb">
-        <button type="button" data-h-home>Administrasi Honor Pelatihan</button>
+        <button type="button" data-h-home>Administrasi Anggaran Bangkom</button>
         <span class="sep">/</span>
         <span class="current">${esc(pel.namaPelatihan)}</span>
       </div>
@@ -2742,7 +2771,7 @@
 
     container.innerHTML = `
       <div class="h-breadcrumb">
-        <button type="button" data-h-home>Administrasi Honor Pelatihan</button>
+        <button type="button" data-h-home>Administrasi Anggaran Bangkom</button>
         <span class="sep">/</span>
         <button type="button" data-h-pel>${esc(pel.namaPelatihan)}</button>
         <span class="sep">/</span>
@@ -2960,7 +2989,7 @@
 
     container.innerHTML = `
       <div class="h-breadcrumb">
-        <button type="button" data-h-home>Administrasi Honor Pelatihan</button>
+        <button type="button" data-h-home>Administrasi Anggaran Bangkom</button>
         ${!access.isBendahara ? `
           <span class="sep">/</span>
           <button type="button" data-h-pel>${esc(pel.namaPelatihan)}</button>
