@@ -2917,6 +2917,10 @@
             <td class="center tabular"><strong>${esc(r.angkatan)}</strong></td>
             <td class="jadwal-cell">${esc(r.jadwal)}<div><span class="tw-chip">${QUARTER_MAP[r.triwulan || quarterOfMonth(r.bulan)].short}</span></div></td>
             <td class="num tabular"><strong>${fmtNum(r.peserta)}</strong></td>
+            <td class="num tabular" style="color:${target > 0 ? 'var(--navy)' : 'var(--text-muted)'};font-weight:${target > 0 ? '700' : '500'}">${target > 0 ? fmtNum(target) : '-'}</td>
+            <td class="num tabular">
+              ${cap !== null ? `<span class="badge ${capBadge} tabular">${fmtPct(r.peserta, target, 1)}</span>` : '<span style="color:var(--text-muted)">-</span>'}
+            </td>
             <td class="num tabular" style="color:var(--success);font-weight:700">${fmtNum(r.lulus)}</td>
             <td class="num tabular" style="color:${tidakLulus > 0 ? 'var(--danger)' : 'var(--text-muted)'};font-weight:${tidakLulus > 0 ? '700' : '500'}">${fmtNum(tidakLulus)}</td>
             <td class="num pct-cell">
@@ -2924,10 +2928,6 @@
                 <div class="pct-bar"><div style="width:${pct.toFixed(1)}%;background:${pctColor(pct)}"></div></div>
                 <span class="badge ${pctBadgeClass(pct)} tabular">${fmtPct(r.lulus, r.peserta, 1)}</span>
               </div>
-            </td>
-            <td class="num tabular" style="color:${target > 0 ? 'var(--navy)' : 'var(--text-muted)'};font-weight:${target > 0 ? '700' : '500'}">${target > 0 ? fmtNum(target) : '-'}</td>
-            <td class="num tabular">
-              ${cap !== null ? `<span class="badge ${capBadge} tabular">${fmtPct(r.peserta, target, 1)}</span>` : '<span style="color:var(--text-muted)">-</span>'}
             </td>
             <td style="max-width:190px;font-size:12px;color:${tidakLulus > 0 ? 'var(--danger)' : 'var(--text-muted)'}">${esc(r.keterangan || '-')}</td>
             <td class="center no-print">
@@ -2967,11 +2967,11 @@
             <th class="center sortable ${state.sortKey === 'angkatan' ? 'sorted' : ''}" data-sort="angkatan">Angk. ${sortArrow('angkatan')}</th>
             <th class="sortable ${state.sortKey === 'bulan' ? 'sorted' : ''}" data-sort="bulan">Jadwal Pelaksanaan ${sortArrow('bulan')}</th>
             <th class="num sortable ${state.sortKey === 'peserta' ? 'sorted' : ''}" data-sort="peserta">Peserta ${sortArrow('peserta')}</th>
+            <th class="num sortable ${state.sortKey === 'target' ? 'sorted' : ''}" data-sort="target">Target ${sortArrow('target')}</th>
+            <th class="num sortable ${state.sortKey === 'capaian' ? 'sorted' : ''}" data-sort="capaian">Capaian Target ${sortArrow('capaian')}</th>
             <th class="num sortable ${state.sortKey === 'lulus' ? 'sorted' : ''}" data-sort="lulus">Lulus ${sortArrow('lulus')}</th>
             <th class="num sortable ${state.sortKey === 'tidakLulus' ? 'sorted' : ''}" data-sort="tidakLulus">Tidak Lulus ${sortArrow('tidakLulus')}</th>
             <th class="num sortable ${state.sortKey === 'pct' ? 'sorted' : ''}" data-sort="pct">Persentase ${sortArrow('pct')}</th>
-            <th class="num sortable ${state.sortKey === 'target' ? 'sorted' : ''}" data-sort="target">Target ${sortArrow('target')}</th>
-            <th class="num sortable ${state.sortKey === 'capaian' ? 'sorted' : ''}" data-sort="capaian">Capaian Target ${sortArrow('capaian')}</th>
             <th>Keterangan</th>
             <th class="center no-print">Evaluasi</th>
             ${authed ? '<th class="center col-actions no-print">Aksi</th>' : ''}
@@ -2982,11 +2982,11 @@
           <tr>
             <td colspan="4">TOTAL (${fmtNum(stats.trainings)} Jenis Pelatihan · ${fmtNum(stats.angkatan)} Angkatan)</td>
             <td class="num tabular">${fmtNum(stats.peserta)}</td>
+            <td class="num tabular">${getFooterTarget(stats).target > 0 ? fmtNum(getFooterTarget(stats).target) : '-'}</td>
+            <td class="num tabular">${getFooterTarget(stats).pct}</td>
             <td class="num tabular">${fmtNum(stats.lulus)}</td>
             <td class="num tabular">${fmtNum(stats.tidakLulus)}</td>
             <td class="num tabular">${fmtPct(stats.lulus, stats.peserta, 2)}</td>
-            <td class="num tabular">${getFooterTarget(stats).target > 0 ? fmtNum(getFooterTarget(stats).target) : '-'}</td>
-            <td class="num tabular">${getFooterTarget(stats).pct}</td>
             <td colspan="${authed ? 3 : 2}"></td>
           </tr>
         </tfoot>
@@ -3040,6 +3040,10 @@
           </td>
           <td class="center tabular"><span class="badge neutral">${fmtNum(g.angkatanCount)} angkatan</span></td>
           <td class="num tabular"><strong>${fmtNum(g.peserta)}</strong></td>
+          <td class="num tabular" style="color:${g.targetTahunan > 0 ? 'var(--navy)' : 'var(--text-muted)'};font-weight:${g.targetTahunan > 0 ? '700' : '500'}">${g.targetTahunan > 0 ? fmtNum(g.targetTahunan) : '-'}</td>
+          <td class="num tabular">
+            ${g.targetTahunan > 0 ? `<span class="badge ${gCapBadge} tabular">${fmtPct(g.peserta, g.targetTahunan, 1)}</span>` : '<span style="color:var(--text-muted)">-</span>'}
+          </td>
           <td class="num tabular" style="color:var(--success);font-weight:700">${fmtNum(g.lulus)}</td>
           <td class="num tabular" style="color:${g.tidakLulus > 0 ? 'var(--danger)' : 'var(--text-muted)'};font-weight:${g.tidakLulus > 0 ? '700' : '500'}">${fmtNum(g.tidakLulus)}</td>
           <td class="num pct-cell">
@@ -3047,10 +3051,6 @@
               <div class="pct-bar"><div style="width:${g.pct.toFixed(1)}%;background:${pctColor(g.pct)}"></div></div>
               <span class="badge ${pctBadgeClass(g.pct)} tabular">${fmtPct(g.lulus, g.peserta, 1)}</span>
             </div>
-          </td>
-          <td class="num tabular" style="color:${g.targetTahunan > 0 ? 'var(--navy)' : 'var(--text-muted)'};font-weight:${g.targetTahunan > 0 ? '700' : '500'}">${g.targetTahunan > 0 ? fmtNum(g.targetTahunan) : '-'}</td>
-          <td class="num tabular">
-            ${g.targetTahunan > 0 ? `<span class="badge ${gCapBadge} tabular">${fmtPct(g.peserta, g.targetTahunan, 1)}</span>` : '<span style="color:var(--text-muted)">-</span>'}
           </td>
           <td class="center tabular no-print" style="font-size:12px;color:var(--text-muted)">${g.evaluasiCount}/${g.angkatanCount}</td>
         </tr>
@@ -3073,11 +3073,11 @@
               </td>
               <td class="center tabular" style="font-size:12px;color:var(--text-muted)">Angk. ${esc(item.angkatan)}</td>
               <td class="num tabular">${fmtNum(item.peserta)}</td>
+              <td class="num tabular" style="color:${itTarget > 0 ? 'var(--navy)' : 'var(--text-muted)'}">${itTarget > 0 ? fmtNum(itTarget) : '-'}</td>
+              <td class="num tabular">${itCap !== null ? `<span class="badge ${itCapBadge} tabular">${fmtPct(item.peserta, itTarget, 1)}</span>` : '<span style="color:var(--text-muted)">-</span>'}</td>
               <td class="num tabular" style="color:var(--success)">${fmtNum(item.lulus)}</td>
               <td class="num tabular" style="color:${tl > 0 ? 'var(--danger)' : 'var(--text-muted)'}">${fmtNum(tl)}</td>
               <td class="num"><span class="badge ${pctBadgeClass(p)} tabular">${fmtPct(item.lulus, item.peserta, 1)}</span></td>
-              <td class="num tabular" style="color:${itTarget > 0 ? 'var(--navy)' : 'var(--text-muted)'}">${itTarget > 0 ? fmtNum(itTarget) : '-'}</td>
-              <td class="num tabular">${itCap !== null ? `<span class="badge ${itCapBadge} tabular">${fmtPct(item.peserta, itTarget, 1)}</span>` : '<span style="color:var(--text-muted)">-</span>'}</td>
               <td class="center no-print">
                 ${
                   isAuthenticated()
@@ -3106,11 +3106,11 @@
             <th class="sortable ${state.sortKey === 'nama' ? 'sorted' : ''}" data-sort="nama">Nama Pelatihan ${sortArrow('nama')}</th>
             <th class="center sortable ${state.sortKey === 'angkatan' ? 'sorted' : ''}" data-sort="angkatan">Jml Angkatan ${sortArrow('angkatan')}</th>
             <th class="num sortable ${state.sortKey === 'peserta' ? 'sorted' : ''}" data-sort="peserta">Total Peserta ${sortArrow('peserta')}</th>
+            <th class="num sortable ${state.sortKey === 'target' ? 'sorted' : ''}" data-sort="target">Target ${sortArrow('target')}</th>
+            <th class="num sortable ${state.sortKey === 'capaian' ? 'sorted' : ''}" data-sort="capaian">Capaian Target ${sortArrow('capaian')}</th>
             <th class="num sortable ${state.sortKey === 'lulus' ? 'sorted' : ''}" data-sort="lulus">Total Lulus ${sortArrow('lulus')}</th>
             <th class="num sortable ${state.sortKey === 'tidakLulus' ? 'sorted' : ''}" data-sort="tidakLulus">Tidak Lulus ${sortArrow('tidakLulus')}</th>
             <th class="num sortable ${state.sortKey === 'pct' ? 'sorted' : ''}" data-sort="pct">Persentase ${sortArrow('pct')}</th>
-            <th class="num sortable ${state.sortKey === 'target' ? 'sorted' : ''}" data-sort="target">Target ${sortArrow('target')}</th>
-            <th class="num sortable ${state.sortKey === 'capaian' ? 'sorted' : ''}" data-sort="capaian">Capaian Target ${sortArrow('capaian')}</th>
             <th class="center no-print">Evaluasi / Aksi</th>
           </tr>
         </thead>
@@ -3120,11 +3120,11 @@
             <td colspan="2">TOTAL (${fmtNum(groups.length)} Jenis Pelatihan)</td>
             <td class="center tabular">${fmtNum(stats.angkatan)} angkatan</td>
             <td class="num tabular">${fmtNum(stats.peserta)}</td>
+            <td class="num tabular">${getFooterTarget(stats).target > 0 ? fmtNum(getFooterTarget(stats).target) : '-'}</td>
+            <td class="num tabular">${getFooterTarget(stats).pct}</td>
             <td class="num tabular">${fmtNum(stats.lulus)}</td>
             <td class="num tabular">${fmtNum(stats.tidakLulus)}</td>
             <td class="num tabular">${fmtPct(stats.lulus, stats.peserta, 2)}</td>
-            <td class="num tabular">${getFooterTarget(stats).target > 0 ? fmtNum(getFooterTarget(stats).target) : '-'}</td>
-            <td class="num tabular">${getFooterTarget(stats).pct}</td>
             <td class="no-print"></td>
           </tr>
         </tfoot>
@@ -3953,11 +3953,11 @@
           <td style="text-align:center">${esc(MONTH_MAP[r.bulan].name)}</td>
           <td style="text-align:center">${esc(QUARTER_MAP[r.triwulan || quarterOfMonth(r.bulan)].short)}</td>
           <td style="text-align:right">${r.peserta}</td>
+          <td style="text-align:right">${r.targetTahunan > 0 ? r.targetTahunan : '-'}</td>
+          <td style="text-align:right">${r.targetTahunan > 0 ? fmtPct(r.peserta, r.targetTahunan, 2) : '-'}</td>
           <td style="text-align:right">${r.lulus}</td>
           <td style="text-align:right">${tl}</td>
           <td style="text-align:right">${pct.replace('.', ',')}</td>
-          <td style="text-align:right">${r.targetTahunan > 0 ? r.targetTahunan : '-'}</td>
-          <td style="text-align:right">${r.targetTahunan > 0 ? fmtPct(r.peserta, r.targetTahunan, 2) : '-'}</td>
           <td>${esc(r.keterangan)}</td>
           <td style="text-align:center">${r.sudahEvaluasi ? 'Sudah' : 'Belum'}</td>
         </tr>`;
@@ -3986,11 +3986,11 @@
               <th>BULAN</th>
               <th>TRIWULAN</th>
               <th>JUMLAH PESERTA</th>
+              <th>TARGET</th>
+              <th>CAPAIAN TARGET</th>
               <th>PESERTA LULUS</th>
               <th>TIDAK LULUS</th>
               <th>PERSENTASE KELULUSAN</th>
-              <th>TARGET</th>
-              <th>CAPAIAN TARGET</th>
               <th>KETERANGAN</th>
               <th>EVALUASI</th>
             </tr>
@@ -4000,11 +4000,11 @@
             <tr class="total">
               <td colspan="7">TOTAL (${stats.trainings} Jenis Pelatihan · ${stats.angkatan} Angkatan)</td>
               <td style="text-align:right">${stats.peserta}</td>
+              <td style="text-align:right">${getFooterTarget(stats).target > 0 ? getFooterTarget(stats).target : '-'}</td>
+              <td style="text-align:right">${getFooterTarget(stats).pct}</td>
               <td style="text-align:right">${stats.lulus}</td>
               <td style="text-align:right">${stats.tidakLulus}</td>
               <td style="text-align:right">${fmtPct(stats.lulus, stats.peserta, 2)}</td>
-              <td style="text-align:right">${getFooterTarget(stats).target > 0 ? getFooterTarget(stats).target : '-'}</td>
-              <td style="text-align:right">${getFooterTarget(stats).pct}</td>
               <td colspan="2"></td>
             </tr>
           </tfoot>
@@ -4023,7 +4023,7 @@
     const rows = getExportRows();
     const header = [
       'no', 'satpel', 'namaPelatihan', 'angkatan', 'jadwal', 'bulan', 'triwulan',
-      'peserta', 'lulus', 'tidakLulus', 'persentase', 'targetTahunan', 'capaianTarget', 'keterangan', 'sudahEvaluasi',
+      'peserta', 'targetTahunan', 'capaianTarget', 'lulus', 'tidakLulus', 'persentase', 'keterangan', 'sudahEvaluasi',
     ];
     const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const lines = [header.join(';')];
@@ -4039,11 +4039,11 @@
           MONTH_MAP[r.bulan].name,
           QUARTER_MAP[r.triwulan || quarterOfMonth(r.bulan)].short,
           r.peserta,
+          r.targetTahunan > 0 ? r.targetTahunan : '',
+          r.targetTahunan > 0 ? fmtPct(r.peserta, r.targetTahunan, 2) : '',
           r.lulus,
           tl,
           fmtPct(r.lulus, r.peserta, 2),
-          r.targetTahunan > 0 ? r.targetTahunan : '',
-          r.targetTahunan > 0 ? fmtPct(r.peserta, r.targetTahunan, 2) : '',
           r.keterangan,
           r.sudahEvaluasi ? 'Sudah' : 'Belum',
         ]
