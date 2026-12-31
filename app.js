@@ -185,8 +185,12 @@
       createdAt: new Date().toISOString(),
     };
     const ensureBendahara = (list) => {
-      if (!list.some((a) => String(a.role || '').toLowerCase() === 'bendahara' || String(a.username || '').toLowerCase() === 'bendahara')) {
-        list.push(defaultBendahara);
+      const seededFlag = 'bangkom_bendahara_seeded_v1';
+      if (localStorage.getItem(seededFlag) !== '1') {
+        if (!list.some((a) => String(a.role || '').toLowerCase() === 'bendahara' || String(a.username || '').toLowerCase() === 'bendahara')) {
+          list.push(defaultBendahara);
+        }
+        try { localStorage.setItem(seededFlag, '1'); } catch (e) { /* ignore */ }
       }
       return list;
     };
@@ -242,8 +246,14 @@
     return Boolean(state.session && state.session.username);
   }
 
+  function isAdminRole() {
+    const r = String(state.session?.role || '').trim().toLowerCase();
+    return r === 'admin utama' || r === 'admin' || r === 'super admin';
+  }
+
   function updateAuthUI() {
     const authed = isAuthenticated();
+    const isAdmin = authed && isAdminRole();
     document.body.classList.toggle('readonly-mode', !authed);
     if (el.authStatusWrap) {
       if (authed) {
@@ -251,16 +261,22 @@
         el.authStatusWrap.innerHTML = `
           <div class="auth-badge-wrap">
             <span class="auth-badge-dot"></span>
-            <button type="button" id="btnOpenAccountsChip" title="Klik untuk kelola / buat akun admin" style="border:0;background:transparent;color:inherit;font-weight:700;font-size:12px;cursor:pointer;padding:0">${esc(label)}</button>
-            <button type="button" class="auth-logout-btn" id="btnLogout" title="Keluar dari mode admin">Keluar</button>
+            ${
+              isAdmin
+                ? `<button type="button" id="btnOpenAccountsChip" title="Klik untuk kelola / buat akun admin" style="border:0;background:transparent;color:inherit;font-weight:700;font-size:12px;cursor:pointer;padding:0">${esc(label)}</button>`
+                : `<span style="font-weight:700;font-size:12px">${esc(label)}</span>`
+            }
+            <button type="button" class="auth-logout-btn" id="btnLogout" title="Keluar dari akun">Keluar</button>
           </div>`;
-        document.getElementById('btnOpenAccountsChip')?.addEventListener('click', openAccountsModal);
+        if (isAdmin) {
+          document.getElementById('btnOpenAccountsChip')?.addEventListener('click', openAccountsModal);
+        }
         document.getElementById('btnLogout')?.addEventListener('click', handleLogout);
       } else {
         el.authStatusWrap.innerHTML = `
           <button type="button" class="btn btn-auth-login" id="btnOpenLogin" title="Masuk untuk menambah atau mengedit data">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-            <span class="btn-label-hide-sm">Login Admin</span>
+            <span class="btn-label-hide-sm">Login</span>
           </button>`;
         document.getElementById('btnOpenLogin')?.addEventListener('click', () => openLoginModal());
       }
@@ -269,6 +285,10 @@
     if (el.btnDeleteYear) {
       el.btnDeleteYear.hidden = !canDeleteYear;
       if (canDeleteYear) el.deleteYearMenuLabel.textContent = `Hapus Tahun ${state.activeYear}`;
+    }
+    const manageAccBtn = document.getElementById('btnManageAccountsMenu');
+    if (manageAccBtn) {
+      manageAccBtn.hidden = !isAdmin;
     }
     if (window.HonorModule) {
       window.HonorModule.updateBadges();
@@ -354,6 +374,10 @@
 
   function openAccountsModal() {
     if (!requireAuth('Login sebagai admin untuk mengelola atau membuat akun.', openAccountsModal)) return;
+    if (!isAdminRole()) {
+      toast('Fitur Kelola / Buat Akun hanya tersedia untuk role Admin.', 'warning');
+      return;
+    }
     el.accountFormError.classList.remove('visible');
     el.accountFormError.textContent = '';
     el.createAccountForm.reset();
@@ -1788,7 +1812,7 @@
                   </button>`
                 : `<button type="button" class="btn btn-primary" id="emptyLoginBtn">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                    <span>Login Admin untuk Input Data ${y}</span>
+                    <span>Login untuk Input Data ${y}</span>
                   </button>`
             }
             ${otherCount > 0 ? `<button type="button" class="btn" id="emptyBackBtn">Lihat Data Tahun ${otherYear}</button>` : ''}
@@ -2603,7 +2627,7 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
                 <span><strong>Mode Lihat Saja</strong> — Login sebagai admin untuk menambah, mengedit, atau menghapus jadwal kegiatan mingguan.</span>
               </div>
-              <button type="button" class="btn btn-sm btn-auth-login" id="btnBannerLogin">Login Admin</button>
+              <button type="button" class="btn btn-sm btn-auth-login" id="btnBannerLogin">Login</button>
             </div>`
           : ''
       }
@@ -2947,7 +2971,7 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
                 <span><strong>Mode Lihat Saja</strong> — Login sebagai admin untuk menambah, mengedit, atau menghapus data.</span>
               </div>
-              <button type="button" class="btn btn-sm btn-auth-login" id="btnBannerLogin">Login Admin</button>
+              <button type="button" class="btn btn-sm btn-auth-login" id="btnBannerLogin">Login</button>
             </div>`
           : ''
       }
@@ -4089,6 +4113,7 @@
     el.confirmTitle.textContent = title;
     el.confirmMessage.textContent = message;
     confirmCallback = onConfirm;
+    el.confirmModal.style.zIndex = '130';
     el.confirmModal.classList.add('open');
   }
 
