@@ -851,6 +851,33 @@
     return val > 0 ? val : 0;
   }
 
+  function isUnfilteredFullYearView() {
+    if (state.view === 'overview') return true;
+    return (
+      ['all', 'grouped'].includes(state.view) &&
+      state.search.trim() === '' &&
+      state.filterSatpel === 'all' &&
+      state.filterTriwulan === 'all' &&
+      state.filterBulan === 'all' &&
+      state.filterStatus === 'all' &&
+      state.filterEval === 'all'
+    );
+  }
+
+  function getFooterTarget(stats) {
+    const annualTarget = getAnnualTarget(state.activeYear);
+    if (isUnfilteredFullYearView() && annualTarget > 0) {
+      return {
+        target: annualTarget,
+        pct: fmtPct(stats.peserta, annualTarget, 2),
+      };
+    }
+    return {
+      target: stats.targetTahunan,
+      pct: stats.targetTahunan > 0 ? fmtPct(stats.peserta, stats.targetTahunan, 2) : '-',
+    };
+  }
+
   function saveAnnualTargets() {
     try {
       localStorage.setItem(ANNUAL_TARGETS_KEY, JSON.stringify(state.annualTargetsByYear));
@@ -1035,10 +1062,11 @@
   function normalizeRecord(r, fallbackYear = state?.activeYear || 2026) {
     const peserta = Math.max(0, Number(r.peserta) || 0);
     const lulus = Math.min(peserta, Math.max(0, Number(r.lulus) || 0));
-    const targetTahunan = Math.max(0, Math.round(Number(r.targetTahunan) || 0));
     const parsedYear = Number(r.tahun);
     const validParsed = Number.isInteger(parsedYear) && parsedYear >= 2000 && parsedYear <= 2100;
     const tahun = validParsed ? parsedYear : fallbackYear;
+    const rawTarget = Math.max(0, Math.round(Number(r.targetTahunan) || 0));
+    const targetTahunan = rawTarget > 0 ? rawTarget : (tahun === 2026 ? 30 : 0);
     const bulan = Math.min(12, Math.max(1, Number(r.bulan) || inferMonth(r.jadwal)));
     const parsedTw = Number(r.triwulan);
     const triwulan = parsedTw >= 1 && parsedTw <= 4 ? parsedTw : quarterOfMonth(bulan);
@@ -2942,7 +2970,7 @@
             <th class="num sortable ${state.sortKey === 'lulus' ? 'sorted' : ''}" data-sort="lulus">Lulus ${sortArrow('lulus')}</th>
             <th class="num sortable ${state.sortKey === 'tidakLulus' ? 'sorted' : ''}" data-sort="tidakLulus">Tidak Lulus ${sortArrow('tidakLulus')}</th>
             <th class="num sortable ${state.sortKey === 'pct' ? 'sorted' : ''}" data-sort="pct">Persentase ${sortArrow('pct')}</th>
-            <th class="num sortable ${state.sortKey === 'target' ? 'sorted' : ''}" data-sort="target">Target Tahunan ${sortArrow('target')}</th>
+            <th class="num sortable ${state.sortKey === 'target' ? 'sorted' : ''}" data-sort="target">Target ${sortArrow('target')}</th>
             <th class="num sortable ${state.sortKey === 'capaian' ? 'sorted' : ''}" data-sort="capaian">Capaian Target ${sortArrow('capaian')}</th>
             <th>Keterangan</th>
             <th class="center no-print">Evaluasi</th>
@@ -2957,8 +2985,8 @@
             <td class="num tabular">${fmtNum(stats.lulus)}</td>
             <td class="num tabular">${fmtNum(stats.tidakLulus)}</td>
             <td class="num tabular">${fmtPct(stats.lulus, stats.peserta, 2)}</td>
-            <td class="num tabular">${stats.targetTahunan > 0 ? fmtNum(stats.targetTahunan) : '-'}</td>
-            <td class="num tabular">${stats.targetTahunan > 0 ? fmtPct(stats.peserta, stats.targetTahunan, 2) : '-'}</td>
+            <td class="num tabular">${getFooterTarget(stats).target > 0 ? fmtNum(getFooterTarget(stats).target) : '-'}</td>
+            <td class="num tabular">${getFooterTarget(stats).pct}</td>
             <td colspan="${authed ? 3 : 2}"></td>
           </tr>
         </tfoot>
@@ -3081,7 +3109,7 @@
             <th class="num sortable ${state.sortKey === 'lulus' ? 'sorted' : ''}" data-sort="lulus">Total Lulus ${sortArrow('lulus')}</th>
             <th class="num sortable ${state.sortKey === 'tidakLulus' ? 'sorted' : ''}" data-sort="tidakLulus">Tidak Lulus ${sortArrow('tidakLulus')}</th>
             <th class="num sortable ${state.sortKey === 'pct' ? 'sorted' : ''}" data-sort="pct">Persentase ${sortArrow('pct')}</th>
-            <th class="num sortable ${state.sortKey === 'target' ? 'sorted' : ''}" data-sort="target">Target Tahunan ${sortArrow('target')}</th>
+            <th class="num sortable ${state.sortKey === 'target' ? 'sorted' : ''}" data-sort="target">Target ${sortArrow('target')}</th>
             <th class="num sortable ${state.sortKey === 'capaian' ? 'sorted' : ''}" data-sort="capaian">Capaian Target ${sortArrow('capaian')}</th>
             <th class="center no-print">Evaluasi / Aksi</th>
           </tr>
@@ -3095,8 +3123,8 @@
             <td class="num tabular">${fmtNum(stats.lulus)}</td>
             <td class="num tabular">${fmtNum(stats.tidakLulus)}</td>
             <td class="num tabular">${fmtPct(stats.lulus, stats.peserta, 2)}</td>
-            <td class="num tabular">${stats.targetTahunan > 0 ? fmtNum(stats.targetTahunan) : '-'}</td>
-            <td class="num tabular">${stats.targetTahunan > 0 ? fmtPct(stats.peserta, stats.targetTahunan, 2) : '-'}</td>
+            <td class="num tabular">${getFooterTarget(stats).target > 0 ? fmtNum(getFooterTarget(stats).target) : '-'}</td>
+            <td class="num tabular">${getFooterTarget(stats).pct}</td>
             <td class="no-print"></td>
           </tr>
         </tfoot>
@@ -3315,7 +3343,7 @@
       el.fieldTriwulan.value = String(quarterOfMonth(defaultMonth));
       el.fieldPeserta.value = 30;
       el.fieldLulus.value = 30;
-      el.fieldTarget.value = '';
+      el.fieldTarget.value = 30;
       el.fieldEvaluasi.checked = false;
     }
     updateFormPreview();
@@ -3961,7 +3989,7 @@
               <th>PESERTA LULUS</th>
               <th>TIDAK LULUS</th>
               <th>PERSENTASE KELULUSAN</th>
-              <th>TARGET TAHUNAN</th>
+              <th>TARGET</th>
               <th>CAPAIAN TARGET</th>
               <th>KETERANGAN</th>
               <th>EVALUASI</th>
@@ -3975,8 +4003,8 @@
               <td style="text-align:right">${stats.lulus}</td>
               <td style="text-align:right">${stats.tidakLulus}</td>
               <td style="text-align:right">${fmtPct(stats.lulus, stats.peserta, 2)}</td>
-              <td style="text-align:right">${stats.targetTahunan > 0 ? stats.targetTahunan : '-'}</td>
-              <td style="text-align:right">${stats.targetTahunan > 0 ? fmtPct(stats.peserta, stats.targetTahunan, 2) : '-'}</td>
+              <td style="text-align:right">${getFooterTarget(stats).target > 0 ? getFooterTarget(stats).target : '-'}</td>
+              <td style="text-align:right">${getFooterTarget(stats).pct}</td>
               <td colspan="2"></td>
             </tr>
           </tfoot>
