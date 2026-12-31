@@ -754,20 +754,23 @@
   }
 
   // ==================== HASH ROUTING ====================
-  function syncHash() {
+  function syncHash(replace = false) {
     let h = '#honor';
     if (ui.page === 'pelatihan_detail' && ui.pelatihanId) h = `#honor/pelatihan/${ui.pelatihanId}`;
     else if (ui.page === 'angkatan_detail' && ui.angkatanId) h = `#honor/angkatan/${ui.angkatanId}`;
     else if (ui.page === 'detail_narasumber' && ui.itemId) h = `#honor/narasumber/${ui.itemId}`;
     else if (ui.page === 'detail_mamin' && ui.itemId) h = `#honor/mamin/${ui.itemId}`;
     if (window.location.hash !== h) {
-      history.replaceState(null, '', h);
+      if (replace) history.replaceState(null, '', h);
+      else history.pushState(null, '', h);
     }
   }
 
-  function clearHash() {
+  function clearHash(replace = true) {
     if (window.location.hash.startsWith('#honor')) {
-      history.replaceState(null, '', window.location.pathname + window.location.search);
+      const target = window.location.pathname + window.location.search;
+      if (replace) history.replaceState(null, '', target);
+      else history.pushState(null, '', target);
     }
   }
 
@@ -2270,7 +2273,7 @@
       ui.pelatihanId = null;
       ui.angkatanId = null;
       ui.itemId = null;
-      syncHash();
+      syncHash(true);
       renderPage(container);
     });
   }

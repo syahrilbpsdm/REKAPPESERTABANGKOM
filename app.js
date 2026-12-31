@@ -4496,7 +4496,10 @@
           }
           if (window.HonorModule) window.HonorModule.openHome();
         } else {
-          if (window.HonorModule) window.HonorModule.clearHash();
+          const nextHash = targetView === 'overview' ? (window.location.pathname + window.location.search) : `#${targetView}`;
+          if (window.location.hash !== (targetView === 'overview' ? '' : `#${targetView}`)) {
+            history.pushState(null, '', nextHash);
+          }
         }
         state.view = targetView;
         state.sortKey = 'default';
@@ -4690,7 +4693,7 @@
           state.view = 'honor_pelatihan';
         } else {
           state.view = 'overview';
-          window.HonorModule.clearHash();
+          window.HonorModule.clearHash(true);
           setTimeout(() => {
             openLoginModal('Halaman Administrasi Anggaran Bangkom wajib login terlebih dahulu.', () => {
               state.view = 'honor_pelatihan';
@@ -4699,6 +4702,42 @@
           }, 120);
         }
       }
+    }
+
+    const VALID_VIEWS = ['overview', 'all', 'grouped', 'pemerintahan_teknis', 'sosial_kultural', 'tidak_lulus', 'jadwal_mingguan'];
+    const applyRouteFromHash = () => {
+      const h = window.location.hash || '';
+      if (h.startsWith('#honor') && window.HonorModule) {
+        if (!isAuthenticated()) {
+          state.view = 'overview';
+          window.HonorModule.clearHash(true);
+          render();
+          openLoginModal('Halaman Administrasi Anggaran Bangkom wajib login terlebih dahulu.', () => {
+            state.view = 'honor_pelatihan';
+            window.HonorModule.openHome();
+            render();
+          });
+          return;
+        }
+        window.HonorModule.parseHash();
+        state.view = 'honor_pelatihan';
+        render();
+        return;
+      }
+      const clean = h.replace(/^#/, '');
+      state.view = VALID_VIEWS.includes(clean) ? clean : 'overview';
+      state.sortKey = 'default';
+      state.sortDir = 'asc';
+      if (state.view !== 'grouped') state.tableMode = 'angkatan';
+      render();
+    };
+
+    window.addEventListener('popstate', applyRouteFromHash);
+    window.addEventListener('hashchange', applyRouteFromHash);
+
+    const initCleanHash = (window.location.hash || '').replace(/^#/, '');
+    if (VALID_VIEWS.includes(initCleanHash)) {
+      state.view = initCleanHash;
     }
 
     render();
