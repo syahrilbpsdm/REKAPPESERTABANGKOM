@@ -848,6 +848,7 @@
       narCount: narList.length,
       mamCount: mamList.length,
       bruto, pajak, netto, maminBruto, maminPajak, maminTotal,
+      grandTotalBruto: bruto + maminBruto,
       grandTotalNetto: netto + maminTotal,
       totalItems: allItems.length,
       lunasCount, belumLunasCount,
@@ -864,15 +865,18 @@
       acc.bruto += t.bruto;
       acc.pajak += t.pajak;
       acc.netto += t.netto;
+      acc.maminBruto += t.maminBruto;
+      acc.maminPajak += t.maminPajak;
       acc.maminTotal += t.maminTotal;
+      acc.grandTotalBruto += t.grandTotalBruto;
       acc.grandTotalNetto += t.grandTotalNetto;
       acc.lunasCount += t.lunasCount;
       acc.belumLunasCount += t.belumLunasCount;
       return acc;
     }, {
       angkatanCount: 0, narCount: 0, mamCount: 0,
-      bruto: 0, pajak: 0, netto: 0, maminTotal: 0,
-      grandTotalNetto: 0, lunasCount: 0, belumLunasCount: 0,
+      bruto: 0, pajak: 0, netto: 0, maminBruto: 0, maminPajak: 0, maminTotal: 0,
+      grandTotalBruto: 0, grandTotalNetto: 0, lunasCount: 0, belumLunasCount: 0,
     });
   }
 
@@ -2316,9 +2320,8 @@
     const scopeNar = data.narasumber.filter((n) => !effectiveSatpel || n.satpel_id === effectiveSatpel);
     const scopeMam = data.mamin.filter((m) => !effectiveSatpel || m.satpel_id === effectiveSatpel);
     const totalBruto = scopeNar.reduce((s, n) => s + (n.honorKotor || 0), 0);
-    const totalPajak = scopeNar.reduce((s, n) => s + (n.potonganPPh || 0), 0);
-    const totalNetto = scopeNar.reduce((s, n) => s + (n.honorNetto || 0), 0);
-    const totalMamin = scopeMam.reduce((s, m) => s + getMaminAmounts(m).totalNetto, 0);
+    const totalMaminBruto = scopeMam.reduce((s, m) => s + getMaminAmounts(m).bruto, 0);
+    const totalAnggaran = totalBruto + totalMaminBruto;
     const revisiCount = [...scopeNar, ...scopeMam].filter((i) => i.status === 'perlu_revisi').length;
 
     container.innerHTML = `
@@ -2333,26 +2336,31 @@
         </div>
       </div>
 
-      <div class="h-kpi-grid">
+      <div class="h-kpi-grid cols-5">
         <div class="h-kpi-card">
           <div class="k-label">Total Pelatihan</div>
           <div class="k-value pt">${list.length}</div>
           <div class="k-sub">${scopeNar.length} Narasumber · ${scopeMam.length} Mamin</div>
         </div>
         <div class="h-kpi-card">
-          <div class="k-label">Total Honor Kotor</div>
+          <div class="k-label">Total Honor (Kotor)</div>
           <div class="k-value">${fmtRp(totalBruto)}</div>
-          <div class="k-sub">Potongan PPh 21: ${fmtRp(totalPajak)}</div>
+          <div class="k-sub">${scopeNar.length} narasumber</div>
         </div>
         <div class="h-kpi-card">
-          <div class="k-label">Total Honor Netto</div>
-          <div class="k-value ok">${fmtRp(totalNetto)}</div>
-          <div class="k-sub">Total Mamin: ${fmtRp(totalMamin)}</div>
+          <div class="k-label">Total Mamin (Kotor)</div>
+          <div class="k-value">${fmtRp(totalMaminBruto)}</div>
+          <div class="k-sub">${scopeMam.length} item mamin</div>
+        </div>
+        <div class="h-kpi-card">
+          <div class="k-label">Jumlah Anggaran</div>
+          <div class="k-value ok">${fmtRp(totalAnggaran)}</div>
+          <div class="k-sub">Honor Kotor + Mamin Kotor</div>
         </div>
         <div class="h-kpi-card">
           <div class="k-label">Perlu Revisi</div>
           <div class="k-value ${revisiCount > 0 ? 'danger' : ''}">${revisiCount}</div>
-          <div class="k-sub">Item memerlukan perbaikan dokumen</div>
+          <div class="k-sub">Item perlu perbaikan</div>
         </div>
       </div>
 
@@ -2383,7 +2391,7 @@
                   <div><span>Lunas</span><strong>${t.lunasCount}/${t.lunasCount + t.belumLunasCount}</strong></div>
                 </div>
                 <div style="font-size:12.5px;color:var(--text-secondary)">
-                  Total Netto + Mamin: <strong style="color:var(--navy)">${fmtRp(t.grandTotalNetto)}</strong>
+                  Total Honor + Mamin (Kotor): <strong style="color:var(--navy)">${fmtRp(t.grandTotalBruto)}</strong>
                 </div>
                 <div class="h-training-footer">
                   <div style="display:flex;gap:6px">
@@ -2714,10 +2722,11 @@
         </div>
       </div>
 
-      <div class="h-kpi-grid">
+      <div class="h-kpi-grid cols-5">
         <div class="h-kpi-card"><div class="k-label">Jumlah Angkatan</div><div class="k-value pt">${t.angkatanCount}</div></div>
-        <div class="h-kpi-card"><div class="k-label">Total Honor Netto</div><div class="k-value ok">${fmtRp(t.netto)}</div><div class="k-sub">Bruto: ${fmtRp(t.bruto)}</div></div>
-        <div class="h-kpi-card"><div class="k-label">Total Mamin</div><div class="k-value">${fmtRp(t.maminTotal)}</div><div class="k-sub">${t.mamCount} item</div></div>
+        <div class="h-kpi-card"><div class="k-label">Total Honor (Kotor)</div><div class="k-value">${fmtRp(t.bruto)}</div><div class="k-sub">${t.narCount} narasumber</div></div>
+        <div class="h-kpi-card"><div class="k-label">Total Mamin (Kotor)</div><div class="k-value">${fmtRp(t.maminBruto)}</div><div class="k-sub">${t.mamCount} item</div></div>
+        <div class="h-kpi-card"><div class="k-label">Jumlah Anggaran</div><div class="k-value ok">${fmtRp(t.bruto + t.maminBruto)}</div><div class="k-sub">Honor Kotor + Mamin Kotor</div></div>
         <div class="h-kpi-card"><div class="k-label">Status Pembayaran</div><div class="k-value">${t.lunasCount}/${t.lunasCount + t.belumLunasCount}</div><div class="k-sub">item telah lunas</div></div>
       </div>
 
@@ -2734,7 +2743,7 @@
                   <th>Jadwal</th>
                   <th class="num">Narasumber</th>
                   <th class="num">Mamin</th>
-                  <th class="num">Total Netto + Mamin</th>
+                  <th class="num">Total Honor + Mamin (Kotor)</th>
                   <th>Lunas</th>
                   <th style="text-align:right">Aksi</th>
                 </tr>
@@ -2748,7 +2757,7 @@
                       <td>${esc(a.jadwal || '-')}</td>
                       <td class="num">${at.narCount}</td>
                       <td class="num">${at.mamCount}</td>
-                      <td class="num"><strong>${fmtRp(at.grandTotalNetto)}</strong></td>
+                      <td class="num"><strong>${fmtRp(at.grandTotalBruto)}</strong></td>
                       <td>${at.lunasCount}/${at.totalItems}</td>
                       <td>
                         <div class="h-row-actions">
