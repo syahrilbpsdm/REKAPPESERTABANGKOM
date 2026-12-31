@@ -2648,7 +2648,7 @@
                       <td class="num"><strong>${fmtRp(n.honorNetto)}</strong></td>
                       <td>${renderStatusBadge(n.status)}</td>
                       <td style="text-align:right">
-                        <button type="button" class="btn btn-sm btn-primary" data-open-nar="${esc(n.id)}">Periksa &amp; Verifikasi</button>
+                        <button type="button" class="btn btn-sm ${n.status === 'lunas' || n.status === 'draft' ? '' : 'btn-primary'}" data-open-nar="${esc(n.id)}">${n.status === 'lunas' ? 'Detail' : (n.status === 'draft' ? 'Lihat Detail' : 'Periksa &amp; Verifikasi')}</button>
                       </td>
                     </tr>
                   `).join('')}
@@ -2663,7 +2663,7 @@
                       <td class="num"><strong>${fmtRp(ma.totalNetto)}</strong></td>
                       <td>${renderStatusBadge(m.status)}</td>
                       <td style="text-align:right">
-                        <button type="button" class="btn btn-sm btn-primary" data-open-mam="${esc(m.id)}">Periksa &amp; Verifikasi</button>
+                        <button type="button" class="btn btn-sm ${m.status === 'lunas' || m.status === 'draft' ? '' : 'btn-primary'}" data-open-mam="${esc(m.id)}">${m.status === 'lunas' ? 'Detail' : (m.status === 'draft' ? 'Lihat Detail' : 'Periksa &amp; Verifikasi')}</button>
                       </td>
                     </tr>`;
                   }).join('')}
