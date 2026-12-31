@@ -600,6 +600,23 @@
   border-color: var(--satpel-pt-border);
   box-shadow: var(--shadow-sm);
 }
+.h-training-card.has-revisi {
+  border-color: var(--danger-border);
+  box-shadow: 0 2px 10px rgba(220, 38, 38, 0.08);
+}
+.h-card-revisi-alert {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: #fef2f2;
+  border: 1px solid var(--danger-border);
+  font-size: 12px;
+  font-weight: 600;
+  color: #991b1b;
+}
 .h-training-card h4 {
   margin: 0;
   font-size: 15px;
