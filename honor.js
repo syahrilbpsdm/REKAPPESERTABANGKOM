@@ -2311,6 +2311,7 @@
       const q = ui.search.trim().toLowerCase();
       list = list.filter((p) => p.namaPelatihan.toLowerCase().includes(q));
     }
+    list.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
 
     const scopeNar = data.narasumber.filter((n) => !effectiveSatpel || n.satpel_id === effectiveSatpel);
     const scopeMam = data.mamin.filter((m) => !effectiveSatpel || m.satpel_id === effectiveSatpel);
@@ -2445,9 +2446,8 @@
 
   function renderBendaharaDashboard(container, access) {
     const q = ui.search.trim().toLowerCase();
-    const filterItems = (arr, type) => arr.filter((item) => {
+    const baseMatches = (item, type) => {
       if (ui.filterSatpel !== 'all' && item.satpel_id !== ui.filterSatpel) return false;
-      if (ui.filterStatus !== 'all' && item.status !== ui.filterStatus) return false;
       if (q) {
         const pel = getPelatihanById(item.pelatihanId);
         const ang = getAngkatanById(item.angkatanId);
@@ -2455,10 +2455,22 @@
         if (!hay.includes(q)) return false;
       }
       return true;
-    });
+    };
 
-    const narFiltered = filterItems(data.narasumber, 'narasumber');
-    const mamFiltered = filterItems(data.mamin, 'mamin');
+    const narBase = data.narasumber.filter((n) => baseMatches(n, 'narasumber'));
+    const mamBase = data.mamin.filter((m) => baseMatches(m, 'mamin'));
+    const allBase = [...narBase, ...mamBase];
+    const statusCounts = {
+      all: allBase.length,
+      menunggu_verifikasi: allBase.filter((i) => i.status === 'menunggu_verifikasi').length,
+      perlu_revisi: allBase.filter((i) => i.status === 'perlu_revisi').length,
+      siap_bayar: allBase.filter((i) => i.status === 'siap_bayar').length,
+      lunas: allBase.filter((i) => i.status === 'lunas').length,
+      draft: allBase.filter((i) => i.status === 'draft').length,
+    };
+
+    const narFiltered = narBase.filter((item) => ui.filterStatus === 'all' || item.status === ui.filterStatus);
+    const mamFiltered = mamBase.filter((item) => ui.filterStatus === 'all' || item.status === ui.filterStatus);
     const bruto = narFiltered.reduce((s, n) => s + (n.honorKotor || 0), 0);
     const pajak = narFiltered.reduce((s, n) => s + (n.potonganPPh || 0), 0);
     const netto = narFiltered.reduce((s, n) => s + (n.honorNetto || 0), 0);
@@ -2482,7 +2494,14 @@
     };
     narFiltered.forEach((n) => ensureGroup(n).narasumber.push(n));
     mamFiltered.forEach((m) => ensureGroup(m).mamin.push(m));
-    const groups = Array.from(groupMap.values());
+    const groups = Array.from(groupMap.values()).sort((a, b) => {
+      const pelTimeA = new Date(a.pelatihan?.createdAt || 0).getTime();
+      const pelTimeB = new Date(b.pelatihan?.createdAt || 0).getTime();
+      if (pelTimeB !== pelTimeA) return pelTimeB - pelTimeA;
+      const angTimeA = new Date(a.angkatan?.createdAt || 0).getTime();
+      const angTimeB = new Date(b.angkatan?.createdAt || 0).getTime();
+      return angTimeB - angTimeA;
+    });
 
     container.innerHTML = `
       ${renderRoleBanner(access)}
@@ -2527,13 +2546,34 @@
           <option value="sosial_kultural" ${ui.filterSatpel === 'sosial_kultural' ? 'selected' : ''}>Sosial Kultural</option>
         </select>
         <select id="hFilterStatus">
-          <option value="all" ${ui.filterStatus === 'all' ? 'selected' : ''}>Semua Status</option>
-          <option value="menunggu_verifikasi" ${ui.filterStatus === 'menunggu_verifikasi' ? 'selected' : ''}>Menunggu Verifikasi</option>
-          <option value="perlu_revisi" ${ui.filterStatus === 'perlu_revisi' ? 'selected' : ''}>Perlu Revisi</option>
-          <option value="siap_bayar" ${ui.filterStatus === 'siap_bayar' ? 'selected' : ''}>Siap Bayar</option>
-          <option value="lunas" ${ui.filterStatus === 'lunas' ? 'selected' : ''}>Lunas</option>
-          <option value="draft" ${ui.filterStatus === 'draft' ? 'selected' : ''}>Draft</option>
+          <option value="all" ${ui.filterStatus === 'all' ? 'selected' : ''}>Semua Status (${statusCounts.all})</option>
+          <option value="menunggu_verifikasi" ${ui.filterStatus === 'menunggu_verifikasi' ? 'selected' : ''}>Menunggu Verifikasi (${statusCounts.menunggu_verifikasi})</option>
+          <option value="perlu_revisi" ${ui.filterStatus === 'perlu_revisi' ? 'selected' : ''}>Perlu Revisi (${statusCounts.perlu_revisi})</option>
+          <option value="siap_bayar" ${ui.filterStatus === 'siap_bayar' ? 'selected' : ''}>Siap Bayar (${statusCounts.siap_bayar})</option>
+          <option value="lunas" ${ui.filterStatus === 'lunas' ? 'selected' : ''}>Lunas (${statusCounts.lunas})</option>
+          <option value="draft" ${ui.filterStatus === 'draft' ? 'selected' : ''}>Draft (${statusCounts.draft})</option>
         </select>
+      </div>
+
+      <div class="h-status-strip" aria-label="Rincian Status Pengajuan">
+        <button type="button" class="h-status-pill ${ui.filterStatus === 'all' ? 'active' : ''}" data-status-pill="all">
+          <span>Semua</span><span class="sp-count">${statusCounts.all}</span>
+        </button>
+        <button type="button" class="h-status-pill st-menunggu_verifikasi ${ui.filterStatus === 'menunggu_verifikasi' ? 'active' : ''}" data-status-pill="menunggu_verifikasi">
+          <span class="sp-dot"></span><span>Menunggu Verifikasi</span><span class="sp-count">${statusCounts.menunggu_verifikasi}</span>
+        </button>
+        <button type="button" class="h-status-pill st-perlu_revisi ${ui.filterStatus === 'perlu_revisi' ? 'active' : ''}" data-status-pill="perlu_revisi">
+          <span class="sp-dot"></span><span>Perlu Revisi</span><span class="sp-count">${statusCounts.perlu_revisi}</span>
+        </button>
+        <button type="button" class="h-status-pill st-siap_bayar ${ui.filterStatus === 'siap_bayar' ? 'active' : ''}" data-status-pill="siap_bayar">
+          <span class="sp-dot"></span><span>Siap Bayar</span><span class="sp-count">${statusCounts.siap_bayar}</span>
+        </button>
+        <button type="button" class="h-status-pill st-lunas ${ui.filterStatus === 'lunas' ? 'active' : ''}" data-status-pill="lunas">
+          <span class="sp-dot"></span><span>Lunas</span><span class="sp-count">${statusCounts.lunas}</span>
+        </button>
+        <button type="button" class="h-status-pill st-draft ${ui.filterStatus === 'draft' ? 'active' : ''}" data-status-pill="draft">
+          <span class="sp-dot"></span><span>Draft</span><span class="sp-count">${statusCounts.draft}</span>
+        </button>
       </div>
 
       ${groups.length ? groups.map((g) => {
@@ -2625,6 +2665,12 @@
     container.querySelector('#hFilterStatus')?.addEventListener('change', (e) => {
       ui.filterStatus = e.target.value;
       renderBendaharaDashboard(container, access);
+    });
+    container.querySelectorAll('[data-status-pill]').forEach((b) => {
+      b.addEventListener('click', () => {
+        ui.filterStatus = b.dataset.statusPill;
+        renderBendaharaDashboard(container, access);
+      });
     });
     container.querySelectorAll('[data-open-nar]').forEach((b) => {
       b.addEventListener('click', () => {

@@ -438,6 +438,64 @@
   min-width: 220px;
 }
 
+.h-status-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.h-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+  box-shadow: var(--shadow-xs);
+}
+.h-status-pill:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+}
+.h-status-pill .sp-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+.h-status-pill .sp-count {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.h-status-pill.active {
+  border-color: var(--navy);
+  background: var(--navy);
+  color: #ffffff;
+}
+.h-status-pill.active .sp-count {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: transparent;
+  color: #ffffff;
+}
+.h-status-pill.st-menunggu_verifikasi:not(.active) { color: #1d4ed8; }
+.h-status-pill.st-perlu_revisi:not(.active) { color: #dc2626; }
+.h-status-pill.st-siap_bayar:not(.active) { color: #b45309; }
+.h-status-pill.st-lunas:not(.active) { color: #059669; }
+.h-status-pill.st-draft:not(.active) { color: #475569; }
+
 .h-card {
   background: var(--surface);
   border: 1px solid var(--border);
