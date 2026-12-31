@@ -176,19 +176,33 @@
       isPrimary: true,
       createdAt: new Date().toISOString(),
     };
+    const defaultBendahara = {
+      username: 'bendahara',
+      displayName: 'Bendahara Pengeluaran',
+      role: 'Bendahara',
+      passwordHash: sha256Hex('bendahara2026'),
+      isPrimary: false,
+      createdAt: new Date().toISOString(),
+    };
+    const ensureBendahara = (list) => {
+      if (!list.some((a) => String(a.role || '').toLowerCase() === 'bendahara' || String(a.username || '').toLowerCase() === 'bendahara')) {
+        list.push(defaultBendahara);
+      }
+      return list;
+    };
     try {
       const raw = localStorage.getItem(AUTH_ACCOUNTS_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.map((a) => ({
+          return ensureBendahara(parsed.map((a) => ({
             username: String(a.username || '').trim(),
             displayName: String(a.displayName || a.username || '').trim(),
             role: String(a.role || 'Admin').trim(),
             passwordHash: String(a.passwordHash || ''),
             isPrimary: Boolean(a.isPrimary || String(a.username).toLowerCase() === DEFAULT_ADMIN_USER),
             createdAt: a.createdAt || new Date().toISOString(),
-          }));
+          })));
         }
       }
       // Migrasi otomatis dari konfigurasi single-admin sebelumnya jika ada
@@ -196,17 +210,17 @@
       if (legacyRaw) {
         const legacy = JSON.parse(legacyRaw);
         if (legacy && legacy.username && legacy.passwordHash) {
-          const migrated = [{
+          const migrated = ensureBendahara([{
             ...defaultAdmin,
             username: legacy.username,
             passwordHash: legacy.passwordHash,
-          }];
+          }]);
           localStorage.setItem(AUTH_ACCOUNTS_KEY, JSON.stringify(migrated));
           return migrated;
         }
       }
     } catch (e) { /* ignore */ }
-    return [defaultAdmin];
+    return [defaultAdmin, defaultBendahara];
   }
 
   function saveAuthAccounts(list) {
@@ -255,6 +269,9 @@
     if (el.btnDeleteYear) {
       el.btnDeleteYear.hidden = !canDeleteYear;
       if (canDeleteYear) el.deleteYearMenuLabel.textContent = `Hapus Tahun ${state.activeYear}`;
+    }
+    if (window.HonorModule) {
+      window.HonorModule.updateBadges();
     }
   }
 
@@ -327,6 +344,10 @@
       sessionStorage.removeItem(AUTH_SESSION_KEY);
       localStorage.removeItem(AUTH_SESSION_KEY);
     } catch (err) { /* ignore */ }
+    if (state.view === 'honor_pelatihan') {
+      state.view = 'overview';
+      if (window.HonorModule) window.HonorModule.clearHash();
+    }
     render();
     toast('Anda keluar. Dashboard kembali ke mode lihat saja.', 'info');
   }
@@ -927,6 +948,7 @@
       weeklyByYear: state.weeklyByYear,
       annualTargetsByYear: state.annualTargetsByYear,
       accounts: loadAuthAccounts(),
+      honorData: window.HonorModule ? window.HonorModule.getExportData() : null,
       updatedAt: new Date().toISOString(),
       updatedBy: state.session?.username || 'system',
     };
@@ -1010,6 +1032,10 @@
         if (el.accountsModal?.classList.contains('open')) {
           renderAccountList();
         }
+      }
+
+      if (data.honorData && window.HonorModule) {
+        window.HonorModule.applyRemoteData(data.honorData);
       }
 
       populateCalendarSelects();
@@ -1486,6 +1512,12 @@
         printT: `JADWAL KEGIATAN UPT. PUSAT PENGEMBANGAN KOMPETENSI DAN KEBIJAKAN PUBLIK`,
         printS: `BPSDM PROVINSI DKI JAKARTA · TAHUN ${y}`,
       },
+      honor_pelatihan: {
+        title: `Administrasi Honor Pelatihan`,
+        sub: `Pengelolaan Honor Narasumber, PPh Pasal 21, Mamin, Verifikasi Dokumen & Bukti Transfer`,
+        printT: `ADMINISTRASI HONOR PELATIHAN — JPPC BPSDM`,
+        printS: `Satpel Pemerintahan & Teknis · Satpel Sosial Kultural · Bendahara`,
+      },
     };
     const h = headers[state.view] || headers.overview;
     el.pageTitle.textContent = h.title;
@@ -1555,6 +1587,24 @@
     updateNavCounts();
     updateHeader();
     refreshTrainingDatalist();
+
+    if (state.view === 'honor_pelatihan') {
+      if (!isAuthenticated()) {
+        state.view = 'overview';
+        if (window.HonorModule) window.HonorModule.clearHash();
+        updateHeader();
+        renderOverview();
+        openLoginModal('Silakan login terlebih dahulu untuk mengakses Administrasi Honor Pelatihan.', () => {
+          state.view = 'honor_pelatihan';
+          render();
+        });
+        return;
+      }
+      if (window.HonorModule) {
+        window.HonorModule.renderPage(el.viewRoot);
+      }
+      return;
+    }
 
     if (state.view === 'overview') {
       renderOverview();
@@ -4431,10 +4481,27 @@
     // Sidebar nav
     document.querySelectorAll('.nav-item[data-view]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        state.view = btn.dataset.view;
+        const targetView = btn.dataset.view;
+        if (targetView === 'honor_pelatihan') {
+          if (!isAuthenticated()) {
+            el.sidebar.classList.remove('open');
+            el.sidebarBackdrop.classList.remove('open');
+            toast('Untuk mengakses menu Administrasi Honor Pelatihan, silakan login terlebih dahulu.', 'warning');
+            openLoginModal('Untuk mengakses menu Administrasi Honor Pelatihan, silakan login terlebih dahulu.', () => {
+              state.view = 'honor_pelatihan';
+              if (window.HonorModule) window.HonorModule.openHome();
+              render();
+            });
+            return;
+          }
+          if (window.HonorModule) window.HonorModule.openHome();
+        } else {
+          if (window.HonorModule) window.HonorModule.clearHash();
+        }
+        state.view = targetView;
         state.sortKey = 'default';
         state.sortDir = 'asc';
-        if (btn.dataset.view !== 'grouped') state.tableMode = 'angkatan';
+        if (targetView !== 'grouped') state.tableMode = 'angkatan';
         el.sidebar.classList.remove('open');
         el.sidebarBackdrop.classList.remove('open');
         render();
@@ -4457,7 +4524,13 @@
       else openRecordModal(null);
     });
     document.getElementById('btnExportExcel').addEventListener('click', exportExcel);
-    document.getElementById('btnPrint').addEventListener('click', () => window.print());
+    document.getElementById('btnPrint').addEventListener('click', () => {
+      el.dataMenuDropdown.classList.remove('open');
+      hideTooltip();
+      updateHeader();
+      window.focus();
+      window.print();
+    });
 
     // Dropdown menu
     document.getElementById('btnDataMenu').addEventListener('click', (e) => {
@@ -4587,6 +4660,46 @@
     el.storageStatus.textContent = hasSaved
       ? `Data tersimpan (${state.years.map((yr) => `${yr}: ${getYearRecords(yr).length}`).join(' · ')})`
       : `TA ${state.activeYear}: ${activeCount} angkatan (Excel ${META.snapshotLabel})`;
+
+    if (window.HonorModule) {
+      window.HonorModule.init({
+        getSession: () => state.session,
+        getActiveYear: () => state.activeYear,
+        onNavigateHonor: () => {
+          if (!isAuthenticated()) {
+            state.view = 'overview';
+            window.HonorModule.clearHash();
+            render();
+            openLoginModal('Silakan login terlebih dahulu untuk mengakses Administrasi Honor Pelatihan.', () => {
+              state.view = 'honor_pelatihan';
+              render();
+            });
+            return;
+          }
+          state.view = 'honor_pelatihan';
+          render();
+        },
+        onStateChanged: () => scheduleCloudPush(),
+        toast: (msg, type) => toast(msg, type),
+        confirm: (title, msg, cb) => openConfirm(title, msg, cb),
+      });
+
+      const hasHonorHash = window.HonorModule.parseHash();
+      if (hasHonorHash) {
+        if (isAuthenticated()) {
+          state.view = 'honor_pelatihan';
+        } else {
+          state.view = 'overview';
+          window.HonorModule.clearHash();
+          setTimeout(() => {
+            openLoginModal('Halaman Administrasi Honor Pelatihan wajib login terlebih dahulu.', () => {
+              state.view = 'honor_pelatihan';
+              render();
+            });
+          }, 120);
+        }
+      }
+    }
 
     render();
     initCloudSync();
