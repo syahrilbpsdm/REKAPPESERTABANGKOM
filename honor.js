@@ -103,7 +103,7 @@
     });
   }
 
-  async function uploadToGoogleDrive(file, mime, folderPath = []) {
+  async function uploadToGoogleDrive(file, mime, folderPath = [], targetName = null) {
     const url = (data.driveWebAppUrl || '').trim();
     if (!url) return null;
     const base64Data = await fileToBase64(file);
@@ -112,7 +112,7 @@
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({
         action: 'upload',
-        fileName: file.name,
+        fileName: targetName || file.name,
         mimeType: mime,
         base64Data,
         folderPath,
@@ -159,7 +159,34 @@
     document.getElementById('honorUploadLoading')?.remove();
   }
 
-  async function saveUploadedFile(file, folderPath = []) {
+  function sanitizeSlug(str, maxLen = 40) {
+    return String(str || '')
+      .replace(/[\\/:*?"<>|]/g, ' ')
+      .replace(/\s+/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, maxLen);
+  }
+
+  function buildStandardFileName(originalName, docLabel, item, type, suffix = '') {
+    const rawName = String(originalName || 'dokumen.pdf');
+    const dotIdx = rawName.lastIndexOf('.');
+    const ext = dotIdx > 0 ? rawName.slice(dotIdx).toLowerCase() : '.pdf';
+    const pel = getPelatihanById(item.pelatihanId);
+    const ang = getAngkatanById(item.angkatanId);
+
+    const docPart = sanitizeSlug(docLabel, 35) || 'Dokumen';
+    const ownerPart = type === 'narasumber'
+      ? sanitizeSlug(item.nama, 32)
+      : `Mamin_${sanitizeSlug(fmtDateOnly(item.tanggal), 28)}`;
+    const pelPart = sanitizeSlug(pel?.namaPelatihan, 36);
+    const angPart = sanitizeSlug(ang?.namaAngkatan, 20);
+    const suffixPart = suffix ? `-${suffix}` : '';
+
+    return `${docPart}${suffixPart}_${ownerPart}_${pelPart}_${angPart}${ext}`;
+  }
+
+  async function saveUploadedFile(file, folderPath = [], customFileName = null) {
     if (!isValidDocFile(file)) {
       throw new Error('Format file harus PDF, JPG, atau PNG.');
     }
@@ -167,14 +194,15 @@
     if (file.size > maxBytes) {
       throw new Error('Ukuran file maksimal 15 MB.');
     }
-    const mime = file.type || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/png');
-    const driveMeta = await uploadToGoogleDrive(file, mime, folderPath);
+    const finalName = customFileName || file.name;
+    const mime = file.type || (finalName.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/png');
+    const driveMeta = await uploadToGoogleDrive(file, mime, folderPath, finalName);
 
     const db = await openFileDB();
     const fileId = `hf-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const record = {
       id: fileId,
-      name: file.name,
+      name: finalName,
       mime,
       size: file.size,
       blob: file,
@@ -1951,8 +1979,10 @@
         );
         try {
           const folderPath = buildItemFolderPath(item, type);
-          const meta = await saveUploadedFile(file, folderPath);
-          const pphMeta = pphFile ? await saveUploadedFile(pphFile, folderPath) : null;
+          const tfName = buildStandardFileName(file.name, 'Bukti Transfer', item, type);
+          const meta = await saveUploadedFile(file, folderPath, tfName);
+          const pphFileName = pphFile ? buildStandardFileName(pphFile.name, `Bukti ${pphLabel}`, item, type) : null;
+          const pphMeta = pphFile ? await saveUploadedFile(pphFile, folderPath, pphFileName) : null;
           const session = deps.getSession();
           const now = new Date().toISOString();
           item.pembayaran = {
@@ -2129,11 +2159,14 @@
               f.name
             );
           }
-          const meta = await saveUploadedFile(f, folderPath);
+          const numSuffix = String(entry.files.length + 1);
+          const stdName = buildStandardFileName(f.name, docDef.label, item, type, numSuffix);
+          const meta = await saveUploadedFile(f, folderPath, stdName);
           entry.files.push(meta);
         }
       } else {
-        const meta = await saveUploadedFile(files[0], folderPath);
+        const stdName = buildStandardFileName(files[0].name, docDef.label, item, type);
+        const meta = await saveUploadedFile(files[0], folderPath, stdName);
         for (const old of entry.files) {
           await deleteStoredFile(old);
         }
