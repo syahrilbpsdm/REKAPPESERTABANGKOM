@@ -1369,7 +1369,7 @@
     }
 
     // Toolbar filters
-    if (['all', 'grouped', 'tidak_lulus'].includes(state.view) && state.filterSatpel !== 'all') {
+    if (['overview', 'all', 'grouped', 'tidak_lulus'].includes(state.view) && state.filterSatpel !== 'all') {
       rows = rows.filter((r) => r.satpel === state.filterSatpel);
     }
     if (state.filterTriwulan !== 'all') {
@@ -1758,14 +1758,12 @@
 
   function renderOverview() {
     const y = state.activeYear;
-    const activeRows = getYearRecords();
-    const allStats = computeStats(activeRows);
-    const ptRows = activeRows.filter((r) => r.satpel === 'pemerintahan_teknis');
-    const skRows = activeRows.filter((r) => r.satpel === 'sosial_kultural');
-    const ptStats = computeStats(ptRows);
-    const skStats = computeStats(skRows);
+    const yearRows = getYearRecords();
 
-    if (activeRows.length === 0) {
+    if (yearRows.length === 0) {
+      const allStats = computeStats(yearRows);
+      const ptStats = computeStats([]);
+      const skStats = computeStats([]);
       const otherYear = state.years.find((yr) => yr !== y && getYearRecords(yr).length > 0) || state.years.find((yr) => yr !== y);
       const otherCount = otherYear ? getYearRecords(otherYear).length : 0;
       el.viewRoot.innerHTML = `
@@ -1849,6 +1847,16 @@
       return;
     }
 
+    const activeRows = getFilteredRecords();
+    const allStats = computeStats(activeRows);
+    const ptRows = activeRows.filter((r) => r.satpel === 'pemerintahan_teknis');
+    const skRows = activeRows.filter((r) => r.satpel === 'sosial_kultural');
+    const ptStats = computeStats(ptRows);
+    const skStats = computeStats(skRows);
+    const yearAllStats = computeStats(yearRows);
+    const yearPtStats = computeStats(yearRows.filter((r) => r.satpel === 'pemerintahan_teknis'));
+    const yearSkStats = computeStats(yearRows.filter((r) => r.satpel === 'sosial_kultural'));
+
     // Monthly data
     const monthly = META.months.map((m) => {
       const mPT = ptRows.filter((r) => r.bulan === m.id);
@@ -1889,7 +1897,63 @@
     el.viewRoot.innerHTML = `
       ${noticeHtml}
       ${renderKpiStrip(allStats, true)}
-      ${renderAnnualTargetCard(allStats, ptStats, skStats)}
+      ${renderAnnualTargetCard(yearAllStats, yearPtStats, yearSkStats)}
+
+      <section class="card no-print" style="margin-bottom:18px">
+        <div class="toolbar">
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="text" id="ovSearchInput" value="${esc(state.search)}" placeholder="Filter ringkasan &amp; grafik: cari pelatihan, angkatan, jadwal..." />
+          </div>
+
+          <select class="filter-select" id="ovFilterSatpel">
+            <option value="all" ${state.filterSatpel === 'all' ? 'selected' : ''}>Semua Satpel</option>
+            <option value="pemerintahan_teknis" ${state.filterSatpel === 'pemerintahan_teknis' ? 'selected' : ''}>Pemerintahan &amp; Teknis</option>
+            <option value="sosial_kultural" ${state.filterSatpel === 'sosial_kultural' ? 'selected' : ''}>Sosial Kultural</option>
+          </select>
+
+          <select class="filter-select" id="ovFilterTriwulan">
+            <option value="all" ${state.filterTriwulan === 'all' ? 'selected' : ''}>Semua Triwulan</option>
+            ${QUARTERS.map(
+              (q) =>
+                `<option value="${q.id}" ${String(state.filterTriwulan) === String(q.id) ? 'selected' : ''}>${q.label}</option>`
+            ).join('')}
+          </select>
+
+          <select class="filter-select" id="ovFilterBulan">
+            <option value="all" ${state.filterBulan === 'all' ? 'selected' : ''}>Semua Bulan</option>
+            ${META.months
+              .filter((m) => state.filterTriwulan === 'all' || quarterOfMonth(m.id) === Number(state.filterTriwulan))
+              .map(
+                (m) =>
+                  `<option value="${m.id}" ${String(state.filterBulan) === String(m.id) ? 'selected' : ''}>${m.name}</option>`
+              )
+              .join('')}
+          </select>
+
+          <select class="filter-select" id="ovFilterStatus">
+            <option value="all" ${state.filterStatus === 'all' ? 'selected' : ''}>Semua Status</option>
+            <option value="lulus_penuh" ${state.filterStatus === 'lulus_penuh' ? 'selected' : ''}>100% Lulus</option>
+            <option value="ada_tidak_lulus" ${state.filterStatus === 'ada_tidak_lulus' ? 'selected' : ''}>Ada Tidak Lulus</option>
+          </select>
+
+          <select class="filter-select" id="ovFilterEval">
+            <option value="all" ${state.filterEval === 'all' ? 'selected' : ''}>Evaluasi: Semua</option>
+            <option value="sudah" ${state.filterEval === 'sudah' ? 'selected' : ''}>Sudah Evaluasi</option>
+            <option value="belum" ${state.filterEval === 'belum' ? 'selected' : ''}>Belum Evaluasi</option>
+          </select>
+
+          ${hasActiveFilters() ? `<button type="button" class="btn btn-sm" id="ovClearFilters">Reset Filter</button>` : ''}
+        </div>
+        ${hasActiveFilters() ? `
+          <div class="info-bar">
+            <div>
+              Filter aktif: menampilkan <strong>${fmtNum(allStats.angkatan)}</strong> angkatan dari <strong>${fmtNum(allStats.trainings)}</strong> jenis pelatihan
+              · Total <strong>${fmtNum(allStats.peserta)}</strong> peserta
+            </div>
+          </div>
+        ` : ''}
+      </section>
 
       <section class="satpel-banner-grid">
         <div class="satpel-card pt" data-goto="pemerintahan_teknis">
@@ -2000,6 +2064,52 @@
 
     // Bind overview interactions
     document.getElementById('btnEditAnnualTarget')?.addEventListener('click', openAnnualTargetModal);
+    document.getElementById('ovSearchInput')?.addEventListener('input', (e) => {
+      state.search = e.target.value;
+      renderOverview();
+      const inp = document.getElementById('ovSearchInput');
+      if (inp) {
+        inp.focus();
+        inp.setSelectionRange(state.search.length, state.search.length);
+      }
+    });
+    document.getElementById('ovFilterSatpel')?.addEventListener('change', (e) => {
+      state.filterSatpel = e.target.value;
+      renderOverview();
+    });
+    document.getElementById('ovFilterTriwulan')?.addEventListener('change', (e) => {
+      state.filterTriwulan = e.target.value;
+      if (state.filterTriwulan !== 'all' && state.filterBulan !== 'all') {
+        if (quarterOfMonth(Number(state.filterBulan)) !== Number(state.filterTriwulan)) {
+          state.filterBulan = 'all';
+        }
+      }
+      renderOverview();
+    });
+    document.getElementById('ovFilterBulan')?.addEventListener('change', (e) => {
+      state.filterBulan = e.target.value;
+      if (state.filterBulan !== 'all') {
+        state.filterTriwulan = String(quarterOfMonth(Number(state.filterBulan)));
+      }
+      renderOverview();
+    });
+    document.getElementById('ovFilterStatus')?.addEventListener('change', (e) => {
+      state.filterStatus = e.target.value;
+      renderOverview();
+    });
+    document.getElementById('ovFilterEval')?.addEventListener('change', (e) => {
+      state.filterEval = e.target.value;
+      renderOverview();
+    });
+    document.getElementById('ovClearFilters')?.addEventListener('click', () => {
+      state.search = '';
+      state.filterSatpel = 'all';
+      state.filterTriwulan = 'all';
+      state.filterBulan = 'all';
+      state.filterStatus = 'all';
+      state.filterEval = 'all';
+      renderOverview();
+    });
     const dismiss = document.getElementById('dismissNotice');
     if (dismiss) {
       dismiss.addEventListener('click', () => {
