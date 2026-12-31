@@ -4,6 +4,7 @@
   const LEGACY_STORAGE_KEY = 'bangkom_jppc_2026_records_v1';
   const STORAGE_KEY = 'bangkom_jppc_records_by_year_v2';
   const WEEKLY_STORAGE_KEY = 'bangkom_jppc_weekly_by_year_v1';
+  const ANNUAL_TARGETS_KEY = 'bangkom_jppc_annual_targets_v1';
   const YEARS_KEY = 'bangkom_jppc_years_v1';
   const ACTIVE_YEAR_KEY = 'bangkom_jppc_active_year_v1';
   const NOTICE_KEY = 'bangkom_jppc_2026_notice_dismissed_v1';
@@ -63,11 +64,13 @@
   // Application State
   const initialRecords = loadRecordsByYear();
   const initialWeekly = loadWeeklyByYear();
+  const initialAnnualTargets = loadAnnualTargets();
   const initialYears = loadYears(initialRecords);
   const state = {
     years: initialYears,
     recordsByYear: initialRecords,
     weeklyByYear: initialWeekly,
+    annualTargetsByYear: initialAnnualTargets,
     activeYear: loadActiveYear(initialYears),
     view: 'overview', // overview | all | pemerintahan_teknis | sosial_kultural | grouped | tidak_lulus | jadwal_mingguan
     tableMode: 'angkatan', // angkatan | pelatihan
@@ -655,6 +658,7 @@
     fieldJadwal: document.getElementById('fieldJadwal'),
     fieldPeserta: document.getElementById('fieldPeserta'),
     fieldLulus: document.getElementById('fieldLulus'),
+    fieldTarget: document.getElementById('fieldTarget'),
     fieldKeterangan: document.getElementById('fieldKeterangan'),
     fieldEvaluasi: document.getElementById('fieldEvaluasi'),
     // Calendar picker
@@ -675,6 +679,7 @@
     calDoneBtn: document.getElementById('calDoneBtn'),
     previewTidakLulus: document.getElementById('previewTidakLulus'),
     previewPersentase: document.getElementById('previewPersentase'),
+    previewCapaian: document.getElementById('previewCapaian'),
     previewStatus: document.getElementById('previewStatus'),
     trainingNameList: document.getElementById('trainingNameList'),
     // Confirm modal
@@ -682,6 +687,12 @@
     confirmTitle: document.getElementById('confirmTitle'),
     confirmMessage: document.getElementById('confirmMessage'),
     okConfirmModal: document.getElementById('okConfirmModal'),
+    annualTargetModal: document.getElementById('annualTargetModal'),
+    annualTargetModalTitle: document.getElementById('annualTargetModalTitle'),
+    annualTargetYearLabel: document.getElementById('annualTargetYearLabel'),
+    annualTargetForm: document.getElementById('annualTargetForm'),
+    fieldAnnualTarget: document.getElementById('fieldAnnualTarget'),
+    annualTargetFormError: document.getElementById('annualTargetFormError'),
     // Auth UI
     authStatusWrap: document.getElementById('authStatusWrap'),
     loginModal: document.getElementById('loginModal'),
@@ -815,11 +826,79 @@
     el.cloudSyncBadge.title = title || label;
   }
 
+  function loadAnnualTargets() {
+    const defaults = { 2026: 2628 };
+    try {
+      const raw = localStorage.getItem(ANNUAL_TARGETS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          const out = { ...defaults };
+          Object.keys(parsed).forEach((k) => {
+            const yr = Number(k);
+            const val = Math.max(0, Math.round(Number(parsed[k]) || 0));
+            if (Number.isInteger(yr) && yr >= 2000 && yr <= 2100) out[yr] = val;
+          });
+          return out;
+        }
+      }
+    } catch (e) { /* ignore */ }
+    return defaults;
+  }
+
+  function getAnnualTarget(year = state.activeYear) {
+    const val = Number(state.annualTargetsByYear?.[year]);
+    return val > 0 ? val : 0;
+  }
+
+  function saveAnnualTargets() {
+    try {
+      localStorage.setItem(ANNUAL_TARGETS_KEY, JSON.stringify(state.annualTargetsByYear));
+      scheduleCloudPush();
+    } catch (e) { /* ignore */ }
+  }
+
+  function openAnnualTargetModal() {
+    const y = state.activeYear;
+    if (!requireAuth(`Login sebagai admin untuk mengatur target tahunan ${y}.`, openAnnualTargetModal)) return;
+    el.annualTargetFormError.classList.remove('visible');
+    el.annualTargetFormError.textContent = '';
+    el.annualTargetModalTitle.textContent = `Atur Target Tahunan (${y})`;
+    el.annualTargetYearLabel.textContent = String(y);
+    const cur = getAnnualTarget(y);
+    el.fieldAnnualTarget.value = cur > 0 ? String(cur) : '';
+    el.annualTargetModal.classList.add('open');
+    setTimeout(() => {
+      el.fieldAnnualTarget.focus();
+      el.fieldAnnualTarget.select();
+    }, 80);
+  }
+
+  function closeAnnualTargetModal() {
+    el.annualTargetModal.classList.remove('open');
+  }
+
+  function handleAnnualTargetSubmit(e) {
+    e.preventDefault();
+    const val = Number(el.fieldAnnualTarget.value);
+    if (!Number.isInteger(val) || val < 0) {
+      el.annualTargetFormError.textContent = 'Target harus bilangan bulat 0 atau lebih.';
+      el.annualTargetFormError.classList.add('visible');
+      return;
+    }
+    state.annualTargetsByYear[state.activeYear] = val;
+    saveAnnualTargets();
+    closeAnnualTargetModal();
+    render();
+    toast(`Target Tahunan ${state.activeYear} disimpan (${fmtNum(val)} peserta).`, 'success');
+  }
+
   function buildCloudPayload() {
     return {
       years: state.years.slice(),
       recordsByYear: state.recordsByYear,
       weeklyByYear: state.weeklyByYear,
+      annualTargetsByYear: state.annualTargetsByYear,
       accounts: loadAuthAccounts(),
       updatedAt: new Date().toISOString(),
       updatedBy: state.session?.username || 'system',
@@ -887,6 +966,18 @@
         localStorage.setItem(WEEKLY_STORAGE_KEY, JSON.stringify(state.weeklyByYear));
       }
 
+      if (data.annualTargetsByYear && typeof data.annualTargetsByYear === 'object') {
+        const nextTargets = { 2026: 2628 };
+        Object.keys(data.annualTargetsByYear).forEach((k) => {
+          const yr = Number(k);
+          if (Number.isInteger(yr) && yr >= 2000 && yr <= 2100) {
+            nextTargets[yr] = Math.max(0, Math.round(Number(data.annualTargetsByYear[k]) || 0));
+          }
+        });
+        state.annualTargetsByYear = nextTargets;
+        localStorage.setItem(ANNUAL_TARGETS_KEY, JSON.stringify(state.annualTargetsByYear));
+      }
+
       if (Array.isArray(data.accounts) && data.accounts.length > 0) {
         localStorage.setItem(AUTH_ACCOUNTS_KEY, JSON.stringify(data.accounts));
         if (el.accountsModal?.classList.contains('open')) {
@@ -944,6 +1035,7 @@
   function normalizeRecord(r, fallbackYear = state?.activeYear || 2026) {
     const peserta = Math.max(0, Number(r.peserta) || 0);
     const lulus = Math.min(peserta, Math.max(0, Number(r.lulus) || 0));
+    const targetTahunan = Math.max(0, Math.round(Number(r.targetTahunan) || 0));
     const parsedYear = Number(r.tahun);
     const validParsed = Number.isInteger(parsedYear) && parsedYear >= 2000 && parsedYear <= 2100;
     const tahun = validParsed ? parsedYear : fallbackYear;
@@ -962,6 +1054,7 @@
       triwulan,
       peserta,
       lulus,
+      targetTahunan,
       keterangan: String(r.keterangan || '').trim(),
       sudahEvaluasi: Boolean(r.sudahEvaluasi),
     };
@@ -1148,22 +1241,27 @@
     const uniqueTrainings = new Set(rows.map((r) => `${r.satpel}::${r.namaPelatihan.toLowerCase()}`)).size;
     let peserta = 0;
     let lulus = 0;
+    let targetTahunan = 0;
     let evaluasi = 0;
     let adaTidakLulus = 0;
     for (const r of rows) {
       peserta += r.peserta;
       lulus += r.lulus;
+      targetTahunan += r.targetTahunan || 0;
       if (r.sudahEvaluasi) evaluasi++;
       if (r.peserta - r.lulus > 0) adaTidakLulus++;
     }
     const tidakLulus = peserta - lulus;
     const pct = pctValue(lulus, peserta);
+    const capaianPct = targetTahunan > 0 ? (peserta / targetTahunan) * 100 : 0;
     return {
       trainings: uniqueTrainings,
       angkatan: rows.length,
       peserta,
       lulus,
       tidakLulus,
+      targetTahunan,
+      capaianPct,
       pct,
       evaluasi,
       adaTidakLulus,
@@ -1182,6 +1280,7 @@
           items: [],
           peserta: 0,
           lulus: 0,
+          targetTahunan: 0,
           evaluasiCount: 0,
         });
       }
@@ -1189,6 +1288,7 @@
       g.items.push(r);
       g.peserta += r.peserta;
       g.lulus += r.lulus;
+      g.targetTahunan += r.targetTahunan || 0;
       if (r.sudahEvaluasi) g.evaluasiCount++;
     }
     const arr = Array.from(map.values()).map((g) => ({
@@ -1196,6 +1296,7 @@
       angkatanCount: g.items.length,
       tidakLulus: g.peserta - g.lulus,
       pct: pctValue(g.lulus, g.peserta),
+      capaianPct: g.targetTahunan > 0 ? (g.peserta / g.targetTahunan) * 100 : 0,
       firstMonth: Math.min(...g.items.map((x) => x.bulan)),
     }));
     return arr;
@@ -1273,6 +1374,13 @@
             return ((a.peserta - a.lulus) - (b.peserta - b.lulus)) * dir;
           case 'pct':
             return (pctValue(a.lulus, a.peserta) - pctValue(b.lulus, b.peserta)) * dir;
+          case 'target':
+            return ((a.targetTahunan || 0) - (b.targetTahunan || 0)) * dir;
+          case 'capaian': {
+            const ca = a.targetTahunan > 0 ? a.peserta / a.targetTahunan : -1;
+            const cb = b.targetTahunan > 0 ? b.peserta / b.targetTahunan : -1;
+            return (ca - cb) * dir;
+          }
           case 'satpel':
             return a.satpel.localeCompare(b.satpel) * dir;
           default:
@@ -1500,6 +1608,76 @@
     `;
   }
 
+  function renderAnnualTargetCard(allStats, ptStats, skStats) {
+    const y = state.activeYear;
+    const target = getAnnualTarget(y);
+    const realisasi = allStats.peserta;
+    const selisih = realisasi - target;
+    const hasTarget = target > 0;
+    const capPct = hasTarget ? (realisasi / target) * 100 : 0;
+    const capColor = !hasTarget
+      ? 'var(--text-muted)'
+      : capPct >= 100
+      ? 'var(--success)'
+      : capPct >= 75
+      ? 'var(--warning)'
+      : 'var(--danger)';
+    const capText = hasTarget ? fmtPct(realisasi, target, 2) : '-';
+    const selisihText = !hasTarget
+      ? '-'
+      : selisih >= 0
+      ? `+${fmtNum(selisih)}`
+      : `${fmtNum(selisih)}`;
+    const selisihSub = !hasTarget
+      ? 'Target tahunan belum diatur'
+      : selisih >= 0
+      ? 'Melampaui target tahunan'
+      : `Kurang ${fmtNum(Math.abs(selisih))} dari target`;
+
+    return `
+      <section class="target-summary-card">
+        <div class="target-summary-head">
+          <div class="target-summary-title">
+            <h2>Target &amp; Realisasi Peserta Tahun ${y}</h2>
+            <span>Gabungan Satpel Pemerintahan &amp; Teknis + Sosial Kultural</span>
+          </div>
+          ${
+            isAuthenticated()
+              ? `<button type="button" class="btn btn-sm no-print" id="btnEditAnnualTarget">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                  <span>${hasTarget ? 'Ubah Target' : 'Atur Target'}</span>
+                </button>`
+              : ''
+          }
+        </div>
+        <div class="target-summary-grid">
+          <div class="target-stat">
+            <div class="target-stat-label">Target Tahunan (${y})</div>
+            <div class="target-stat-val tabular">${hasTarget ? fmtNum(target) : 'Belum Diatur'}</div>
+            <div class="target-stat-sub">peserta target</div>
+          </div>
+          <div class="target-stat">
+            <div class="target-stat-label">Realisasi Peserta</div>
+            <div class="target-stat-val tabular" style="color:var(--satpel-pt)">${fmtNum(realisasi)}</div>
+            <div class="target-stat-sub">Pemtek: ${fmtNum(ptStats.peserta)} + Soskul: ${fmtNum(skStats.peserta)}</div>
+          </div>
+          <div class="target-stat">
+            <div class="target-stat-label">Selisih Target</div>
+            <div class="target-stat-val tabular" style="color:${!hasTarget ? 'var(--text-muted)' : selisih >= 0 ? 'var(--success)' : 'var(--danger)'}">${selisihText}</div>
+            <div class="target-stat-sub">${selisihSub}</div>
+          </div>
+          <div class="target-stat">
+            <div class="target-stat-label">Persentase Capaian Realisasi</div>
+            <div class="target-stat-val tabular" style="color:${capColor}">${capText}</div>
+            <div class="target-bar-track">
+              <div class="target-bar-fill" style="width:${hasTarget ? Math.min(100, capPct).toFixed(2) : 0}%;background:${capColor}"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
   function renderOverview() {
     const y = state.activeYear;
     const activeRows = getYearRecords();
@@ -1514,6 +1692,7 @@
       const otherCount = otherYear ? getYearRecords(otherYear).length : 0;
       el.viewRoot.innerHTML = `
         ${renderKpiStrip(allStats, true)}
+        ${renderAnnualTargetCard(allStats, ptStats, skStats)}
         <section class="year-empty-card">
           <div class="year-empty-icon">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="12" y1="14" x2="12" y2="18"/><line x1="10" y1="16" x2="14" y2="16"/></svg>
@@ -1580,6 +1759,7 @@
       document.getElementById('emptyImportBtn')?.addEventListener('click', () => el.importFileInput.click());
       document.getElementById('emptyLoginBtn')?.addEventListener('click', () => openLoginModal(`Login sebagai admin untuk mengisi data Tahun ${y}.`));
       document.getElementById('emptyBackBtn')?.addEventListener('click', () => setActiveYear(otherYear));
+      document.getElementById('btnEditAnnualTarget')?.addEventListener('click', openAnnualTargetModal);
       el.viewRoot.querySelectorAll('.satpel-card[data-goto]').forEach((card) => {
         card.addEventListener('click', () => {
           state.view = card.dataset.goto;
@@ -1631,6 +1811,7 @@
     el.viewRoot.innerHTML = `
       ${noticeHtml}
       ${renderKpiStrip(allStats, true)}
+      ${renderAnnualTargetCard(allStats, ptStats, skStats)}
 
       <section class="satpel-banner-grid">
         <div class="satpel-card pt" data-goto="pemerintahan_teknis">
@@ -1740,6 +1921,7 @@
     `;
 
     // Bind overview interactions
+    document.getElementById('btnEditAnnualTarget')?.addEventListener('click', openAnnualTargetModal);
     const dismiss = document.getElementById('dismissNotice');
     if (dismiss) {
       dismiss.addEventListener('click', () => {
@@ -2693,6 +2875,9 @@
       .map((r, i) => {
         const tidakLulus = r.peserta - r.lulus;
         const pct = pctValue(r.lulus, r.peserta);
+        const target = r.targetTahunan || 0;
+        const cap = target > 0 ? (r.peserta / target) * 100 : null;
+        const capBadge = cap === null ? 'neutral' : cap >= 100 ? 'ok' : cap >= 75 ? 'warn' : 'fail';
         const sMeta = SATPEL_MAP[r.satpel];
         return `
           <tr>
@@ -2711,6 +2896,10 @@
                 <div class="pct-bar"><div style="width:${pct.toFixed(1)}%;background:${pctColor(pct)}"></div></div>
                 <span class="badge ${pctBadgeClass(pct)} tabular">${fmtPct(r.lulus, r.peserta, 1)}</span>
               </div>
+            </td>
+            <td class="num tabular" style="color:${target > 0 ? 'var(--navy)' : 'var(--text-muted)'};font-weight:${target > 0 ? '700' : '500'}">${target > 0 ? fmtNum(target) : '-'}</td>
+            <td class="num tabular">
+              ${cap !== null ? `<span class="badge ${capBadge} tabular">${fmtPct(r.peserta, target, 1)}</span>` : '<span style="color:var(--text-muted)">-</span>'}
             </td>
             <td style="max-width:190px;font-size:12px;color:${tidakLulus > 0 ? 'var(--danger)' : 'var(--text-muted)'}">${esc(r.keterangan || '-')}</td>
             <td class="center no-print">
@@ -2753,6 +2942,8 @@
             <th class="num sortable ${state.sortKey === 'lulus' ? 'sorted' : ''}" data-sort="lulus">Lulus ${sortArrow('lulus')}</th>
             <th class="num sortable ${state.sortKey === 'tidakLulus' ? 'sorted' : ''}" data-sort="tidakLulus">Tidak Lulus ${sortArrow('tidakLulus')}</th>
             <th class="num sortable ${state.sortKey === 'pct' ? 'sorted' : ''}" data-sort="pct">Persentase ${sortArrow('pct')}</th>
+            <th class="num sortable ${state.sortKey === 'target' ? 'sorted' : ''}" data-sort="target">Target Tahunan ${sortArrow('target')}</th>
+            <th class="num sortable ${state.sortKey === 'capaian' ? 'sorted' : ''}" data-sort="capaian">Capaian Target ${sortArrow('capaian')}</th>
             <th>Keterangan</th>
             <th class="center no-print">Evaluasi</th>
             ${authed ? '<th class="center col-actions no-print">Aksi</th>' : ''}
@@ -2766,6 +2957,8 @@
             <td class="num tabular">${fmtNum(stats.lulus)}</td>
             <td class="num tabular">${fmtNum(stats.tidakLulus)}</td>
             <td class="num tabular">${fmtPct(stats.lulus, stats.peserta, 2)}</td>
+            <td class="num tabular">${stats.targetTahunan > 0 ? fmtNum(stats.targetTahunan) : '-'}</td>
+            <td class="num tabular">${stats.targetTahunan > 0 ? fmtPct(stats.peserta, stats.targetTahunan, 2) : '-'}</td>
             <td colspan="${authed ? 3 : 2}"></td>
           </tr>
         </tfoot>
@@ -2791,6 +2984,12 @@
         if (state.sortKey === 'lulus') return (a.lulus - b.lulus) * dir;
         if (state.sortKey === 'tidakLulus') return (a.tidakLulus - b.tidakLulus) * dir;
         if (state.sortKey === 'pct') return (a.pct - b.pct) * dir;
+        if (state.sortKey === 'target') return ((a.targetTahunan || 0) - (b.targetTahunan || 0)) * dir;
+        if (state.sortKey === 'capaian') {
+          const ca = a.targetTahunan > 0 ? a.peserta / a.targetTahunan : -1;
+          const cb = b.targetTahunan > 0 ? b.peserta / b.targetTahunan : -1;
+          return (ca - cb) * dir;
+        }
         if (state.sortKey === 'angkatan') return (a.angkatanCount - b.angkatanCount) * dir;
         return 0;
       });
@@ -2800,6 +2999,7 @@
     groups.forEach((g, idx) => {
       const expanded = state.expandedGroups.has(g.key);
       const sMeta = SATPEL_MAP[g.satpel];
+      const gCapBadge = g.targetTahunan <= 0 ? 'neutral' : g.capaianPct >= 100 ? 'ok' : g.capaianPct >= 75 ? 'warn' : 'fail';
       body += `
         <tr class="group-row ${expanded ? 'expanded' : ''}" data-group-toggle="${esc(g.key)}">
           <td class="center tabular" style="color:var(--text-muted);width:48px">${idx + 1}</td>
@@ -2820,6 +3020,10 @@
               <span class="badge ${pctBadgeClass(g.pct)} tabular">${fmtPct(g.lulus, g.peserta, 1)}</span>
             </div>
           </td>
+          <td class="num tabular" style="color:${g.targetTahunan > 0 ? 'var(--navy)' : 'var(--text-muted)'};font-weight:${g.targetTahunan > 0 ? '700' : '500'}">${g.targetTahunan > 0 ? fmtNum(g.targetTahunan) : '-'}</td>
+          <td class="num tabular">
+            ${g.targetTahunan > 0 ? `<span class="badge ${gCapBadge} tabular">${fmtPct(g.peserta, g.targetTahunan, 1)}</span>` : '<span style="color:var(--text-muted)">-</span>'}
+          </td>
           <td class="center tabular no-print" style="font-size:12px;color:var(--text-muted)">${g.evaluasiCount}/${g.angkatanCount}</td>
         </tr>
       `;
@@ -2828,6 +3032,9 @@
         g.items.forEach((item) => {
           const tl = item.peserta - item.lulus;
           const p = pctValue(item.lulus, item.peserta);
+          const itTarget = item.targetTahunan || 0;
+          const itCap = itTarget > 0 ? (item.peserta / itTarget) * 100 : null;
+          const itCapBadge = itCap === null ? 'neutral' : itCap >= 100 ? 'ok' : itCap >= 75 ? 'warn' : 'fail';
           body += `
             <tr class="child-row">
               <td></td>
@@ -2841,6 +3048,8 @@
               <td class="num tabular" style="color:var(--success)">${fmtNum(item.lulus)}</td>
               <td class="num tabular" style="color:${tl > 0 ? 'var(--danger)' : 'var(--text-muted)'}">${fmtNum(tl)}</td>
               <td class="num"><span class="badge ${pctBadgeClass(p)} tabular">${fmtPct(item.lulus, item.peserta, 1)}</span></td>
+              <td class="num tabular" style="color:${itTarget > 0 ? 'var(--navy)' : 'var(--text-muted)'}">${itTarget > 0 ? fmtNum(itTarget) : '-'}</td>
+              <td class="num tabular">${itCap !== null ? `<span class="badge ${itCapBadge} tabular">${fmtPct(item.peserta, itTarget, 1)}</span>` : '<span style="color:var(--text-muted)">-</span>'}</td>
               <td class="center no-print">
                 ${
                   isAuthenticated()
@@ -2872,6 +3081,8 @@
             <th class="num sortable ${state.sortKey === 'lulus' ? 'sorted' : ''}" data-sort="lulus">Total Lulus ${sortArrow('lulus')}</th>
             <th class="num sortable ${state.sortKey === 'tidakLulus' ? 'sorted' : ''}" data-sort="tidakLulus">Tidak Lulus ${sortArrow('tidakLulus')}</th>
             <th class="num sortable ${state.sortKey === 'pct' ? 'sorted' : ''}" data-sort="pct">Persentase ${sortArrow('pct')}</th>
+            <th class="num sortable ${state.sortKey === 'target' ? 'sorted' : ''}" data-sort="target">Target Tahunan ${sortArrow('target')}</th>
+            <th class="num sortable ${state.sortKey === 'capaian' ? 'sorted' : ''}" data-sort="capaian">Capaian Target ${sortArrow('capaian')}</th>
             <th class="center no-print">Evaluasi / Aksi</th>
           </tr>
         </thead>
@@ -2884,6 +3095,8 @@
             <td class="num tabular">${fmtNum(stats.lulus)}</td>
             <td class="num tabular">${fmtNum(stats.tidakLulus)}</td>
             <td class="num tabular">${fmtPct(stats.lulus, stats.peserta, 2)}</td>
+            <td class="num tabular">${stats.targetTahunan > 0 ? fmtNum(stats.targetTahunan) : '-'}</td>
+            <td class="num tabular">${stats.targetTahunan > 0 ? fmtPct(stats.peserta, stats.targetTahunan, 2) : '-'}</td>
             <td class="no-print"></td>
           </tr>
         </tfoot>
@@ -3034,9 +3247,19 @@
   function updateFormPreview() {
     const p = Number(el.fieldPeserta.value) || 0;
     const l = Number(el.fieldLulus.value) || 0;
+    const t = Math.max(0, Number(el.fieldTarget.value) || 0);
     const tl = p - l;
     el.previewTidakLulus.textContent = p > 0 && tl >= 0 ? fmtNum(tl) : '-';
     el.previewTidakLulus.className = 'tabular ' + (tl > 0 ? 'fail' : '');
+
+    if (t > 0 && p > 0) {
+      const cap = (p / t) * 100;
+      el.previewCapaian.textContent = fmtPct(p, t, 2);
+      el.previewCapaian.style.color = cap >= 100 ? 'var(--success)' : cap >= 75 ? 'var(--warning)' : 'var(--danger)';
+    } else {
+      el.previewCapaian.textContent = '-';
+      el.previewCapaian.style.color = 'var(--text-muted)';
+    }
 
     if (p > 0 && l >= 0 && l <= p) {
       const pct = pctValue(l, p);
@@ -3072,6 +3295,7 @@
       el.fieldJadwal.value = rec.jadwal;
       el.fieldPeserta.value = rec.peserta;
       el.fieldLulus.value = rec.lulus;
+      el.fieldTarget.value = rec.targetTahunan > 0 ? rec.targetTahunan : '';
       el.fieldKeterangan.value = rec.keterangan;
       el.fieldEvaluasi.checked = rec.sudahEvaluasi;
     } else {
@@ -3091,6 +3315,7 @@
       el.fieldTriwulan.value = String(quarterOfMonth(defaultMonth));
       el.fieldPeserta.value = 30;
       el.fieldLulus.value = 30;
+      el.fieldTarget.value = '';
       el.fieldEvaluasi.checked = false;
     }
     updateFormPreview();
@@ -3563,6 +3788,8 @@
     e.preventDefault();
     const peserta = Number(el.fieldPeserta.value);
     const lulus = Number(el.fieldLulus.value);
+    const targetRaw = el.fieldTarget.value.trim();
+    const targetTahunan = targetRaw === '' ? 0 : Math.max(0, Math.round(Number(targetRaw) || 0));
     const nama = el.fieldNama.value.trim();
     const angkatan = el.fieldAngkatan.value.trim();
     const jadwal = el.fieldJadwal.value.trim();
@@ -3594,6 +3821,7 @@
       jadwal,
       peserta,
       lulus,
+      targetTahunan,
       keterangan: el.fieldKeterangan.value.trim(),
       sudahEvaluasi: el.fieldEvaluasi.checked,
     };
@@ -3700,6 +3928,8 @@
           <td style="text-align:right">${r.lulus}</td>
           <td style="text-align:right">${tl}</td>
           <td style="text-align:right">${pct.replace('.', ',')}</td>
+          <td style="text-align:right">${r.targetTahunan > 0 ? r.targetTahunan : '-'}</td>
+          <td style="text-align:right">${r.targetTahunan > 0 ? fmtPct(r.peserta, r.targetTahunan, 2) : '-'}</td>
           <td>${esc(r.keterangan)}</td>
           <td style="text-align:center">${r.sudahEvaluasi ? 'Sudah' : 'Belum'}</td>
         </tr>`;
@@ -3731,6 +3961,8 @@
               <th>PESERTA LULUS</th>
               <th>TIDAK LULUS</th>
               <th>PERSENTASE KELULUSAN</th>
+              <th>TARGET TAHUNAN</th>
+              <th>CAPAIAN TARGET</th>
               <th>KETERANGAN</th>
               <th>EVALUASI</th>
             </tr>
@@ -3743,6 +3975,8 @@
               <td style="text-align:right">${stats.lulus}</td>
               <td style="text-align:right">${stats.tidakLulus}</td>
               <td style="text-align:right">${fmtPct(stats.lulus, stats.peserta, 2)}</td>
+              <td style="text-align:right">${stats.targetTahunan > 0 ? stats.targetTahunan : '-'}</td>
+              <td style="text-align:right">${stats.targetTahunan > 0 ? fmtPct(stats.peserta, stats.targetTahunan, 2) : '-'}</td>
               <td colspan="2"></td>
             </tr>
           </tfoot>
@@ -3761,7 +3995,7 @@
     const rows = getExportRows();
     const header = [
       'no', 'satpel', 'namaPelatihan', 'angkatan', 'jadwal', 'bulan', 'triwulan',
-      'peserta', 'lulus', 'tidakLulus', 'persentase', 'keterangan', 'sudahEvaluasi',
+      'peserta', 'lulus', 'tidakLulus', 'persentase', 'targetTahunan', 'capaianTarget', 'keterangan', 'sudahEvaluasi',
     ];
     const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const lines = [header.join(';')];
@@ -3780,6 +4014,8 @@
           r.lulus,
           tl,
           fmtPct(r.lulus, r.peserta, 2),
+          r.targetTahunan > 0 ? r.targetTahunan : '',
+          r.targetTahunan > 0 ? fmtPct(r.peserta, r.targetTahunan, 2) : '',
           r.keterangan,
           r.sudahEvaluasi ? 'Sudah' : 'Belum',
         ]
@@ -3807,6 +4043,7 @@
       exportedAt: new Date().toISOString(),
       recordsByYear,
       weeklyByYear,
+      annualTargetsByYear: state.annualTargetsByYear,
     };
     downloadBlob(
       new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' }),
@@ -3862,10 +4099,14 @@
                   if (parsed.weeklyByYear && Array.isArray(parsed.weeklyByYear[yr])) {
                     state.weeklyByYear[yr] = parsed.weeklyByYear[yr].map((r) => normalizeWeeklyRecord(r, yr)).filter((r) => r.namaKegiatan);
                   }
+                  if (parsed.annualTargetsByYear && parsed.annualTargetsByYear[yr] !== undefined) {
+                    state.annualTargetsByYear[yr] = Math.max(0, Math.round(Number(parsed.annualTargetsByYear[yr]) || 0));
+                  }
                 });
                 saveYears();
                 saveRecords();
                 saveWeeklyRecords();
+                saveAnnualTargets();
                 populateCalendarSelects();
                 render();
                 toast(`Backup berhasil dipulihkan (${summaryParts.join(', ')}).`, 'success');
@@ -3932,6 +4173,7 @@
     const iTw = idx(['triwulan', 'tw', 'kuartal']);
     const iPeserta = idx(['peserta']);
     const iLulus = idx(['lulus']);
+    const iTarget = idx(['target']);
     const iKet = idx(['ket']);
     const iEval = idx(['eval']);
 
@@ -3970,6 +4212,7 @@
             triwulan,
             peserta: iPeserta >= 0 ? Number(cols[iPeserta]) : 0,
             lulus: iLulus >= 0 ? Number(cols[iLulus]) : 0,
+            targetTahunan: iTarget >= 0 ? Number(cols[iTarget]) : 0,
             keterangan: iKet >= 0 ? cols[iKet] : '',
             sudahEvaluasi: iEval >= 0 ? /sudah|ya|true|1/i.test(cols[iEval]) : false,
           },
@@ -4139,6 +4382,13 @@
     });
     el.yearForm.addEventListener('submit', handleYearSubmit);
 
+    document.getElementById('closeAnnualTargetModal').addEventListener('click', closeAnnualTargetModal);
+    document.getElementById('cancelAnnualTargetModal').addEventListener('click', closeAnnualTargetModal);
+    el.annualTargetModal.addEventListener('click', (e) => {
+      if (e.target === el.annualTargetModal) closeAnnualTargetModal();
+    });
+    el.annualTargetForm.addEventListener('submit', handleAnnualTargetSubmit);
+
     // Sidebar nav
     document.querySelectorAll('.nav-item[data-view]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -4228,6 +4478,7 @@
     });
     el.fieldPeserta.addEventListener('input', updateFormPreview);
     el.fieldLulus.addEventListener('input', updateFormPreview);
+    el.fieldTarget.addEventListener('input', updateFormPreview);
     el.fieldTriwulan.addEventListener('change', () => {
       const tw = Number(el.fieldTriwulan.value);
       const currentMonth = Number(el.fieldBulan.value);
@@ -4282,6 +4533,7 @@
         }
         closeRecordModal();
         closeYearModal();
+        closeAnnualTargetModal();
         closeLoginModal();
         closeAccountsModal();
         closePasswordModal();

@@ -1365,6 +1365,104 @@ body.readonly-mode [data-auth-only] {
   transition: width 0.4s ease;
 }
 
+/* ==================== ANNUAL TARGET & REALISASI CARD ==================== */
+.target-summary-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--navy);
+  border-radius: var(--radius-lg);
+  padding: 16px 20px;
+  margin-bottom: 18px;
+  box-shadow: var(--shadow-xs);
+}
+
+.target-summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.target-summary-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.target-summary-title h2 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--navy);
+}
+
+.target-summary-title span {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.target-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  align-items: center;
+}
+
+.target-stat {
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 11px 14px;
+}
+
+.target-stat-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.target-stat-val {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--navy);
+  line-height: 1.2;
+  margin-top: 2px;
+}
+
+.target-stat-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 3px;
+}
+
+.target-bar-track {
+  height: 8px;
+  background: #e2e8f0;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  margin-top: 6px;
+}
+
+.target-bar-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  transition: width 0.45s ease;
+}
+
+@media (max-width: 960px) {
+  .target-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .target-summary-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ==================== CHARTS GRID ==================== */
 .charts-grid-top {
   display: grid;
@@ -2358,7 +2456,7 @@ table.data-table tfoot td {
   border-radius: 10px;
   padding: 12px 14px;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 12px;
   text-align: center;
 }
