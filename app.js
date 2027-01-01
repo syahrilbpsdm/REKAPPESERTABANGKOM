@@ -605,6 +605,7 @@
       bulan,
       minggu,
       namaKegiatan: String(r.namaKegiatan || '').trim(),
+      angkatan: String(r.angkatan || '').trim(),
       tanggal: String(r.tanggal || '').trim(),
       waktu: String(r.waktu || '').trim(),
       lokasi: String(r.lokasi || '').trim(),
@@ -686,6 +687,7 @@
     wFieldBulan: document.getElementById('wFieldBulan'),
     wFieldMinggu: document.getElementById('wFieldMinggu'),
     wFieldNama: document.getElementById('wFieldNama'),
+    wFieldAngkatan: document.getElementById('wFieldAngkatan'),
     wFieldTanggal: document.getElementById('wFieldTanggal'),
     wFieldWaktu: document.getElementById('wFieldWaktu'),
     wFieldLokasi: document.getElementById('wFieldLokasi'),
@@ -2532,6 +2534,7 @@
               }
               <td class="satpel-tint">
                 <span style="font-weight:600;color:var(--navy)">${esc(r.namaKegiatan)}</span>
+                ${r.angkatan && !/angkatan/i.test(r.namaKegiatan) ? ` <span style="font-size:11.5px;font-weight:600;color:var(--satpel-pt)">(Angkatan ${esc(r.angkatan.replace(/^angkatan\s+/i, ''))})</span>` : ''}
                 <div style="font-size:11px;color:var(--text-muted);margin-top:2px">${esc(MONTH_MAP[r.bulan].name)} · ${esc(WEEK_MAP[r.minggu].label)}</div>
               </td>
               <td class="satpel-tint" style="min-width:155px;font-size:12.5px">${esc(r.tanggal)}</td>
@@ -2584,6 +2587,7 @@
               <td><span class="wsatpel-chip" style="background:${s.bg};color:${s.color};border-color:${s.border}">${esc(s.shortName)}</span></td>
               <td>
                 <span style="font-weight:600;color:var(--navy)">${esc(r.namaKegiatan)}</span>
+                ${r.angkatan && !/angkatan/i.test(r.namaKegiatan) ? ` <span style="font-size:11.5px;font-weight:600;color:var(--satpel-pt)">(Angkatan ${esc(r.angkatan.replace(/^angkatan\s+/i, ''))})</span>` : ''}
                 <div style="font-size:11px;color:var(--text-muted);margin-top:2px">${esc(MONTH_MAP[r.bulan].name)} · ${esc(WEEK_MAP[r.minggu].label)}</div>
               </td>
               <td style="font-size:12.5px">${esc(r.tanggal)}</td>
@@ -2795,6 +2799,7 @@
       el.wFieldBulan.value = String(rec.bulan);
       el.wFieldMinggu.value = String(rec.minggu);
       el.wFieldNama.value = rec.namaKegiatan;
+      if (el.wFieldAngkatan) el.wFieldAngkatan.value = rec.angkatan || '';
       el.wFieldTanggal.value = rec.tanggal;
       el.wFieldWaktu.value = rec.waktu;
       el.wFieldLokasi.value = rec.lokasi;
@@ -2807,6 +2812,7 @@
       el.wFieldSatpel.value = state.wSatpel !== 'all' ? state.wSatpel : 'sosial_kultural';
       el.wFieldBulan.value = state.wBulan !== 'all' ? state.wBulan : String(new Date().getMonth() + 1);
       el.wFieldMinggu.value = state.wMinggu !== 'all' ? state.wMinggu : '1';
+      if (el.wFieldAngkatan) el.wFieldAngkatan.value = '';
       el.wFieldWaktu.value = '07.30 – 16.15 WIB';
     }
     closeWCalendarPanel();
@@ -2819,9 +2825,25 @@
     el.weeklyModal.classList.remove('open');
   }
 
+  function parseWeeklyNameAndAngkatan(namaKegiatan, angkatanField) {
+    const rawName = String(namaKegiatan || '').trim();
+    let ang = String(angkatanField || '').trim().replace(/^angkatan\s+/i, '');
+    let base = rawName;
+    const m = rawName.match(/(?:\(|,|\s)?\b(?:angkatan|angk\.?)\s*([a-z0-9./-]+)\)?\s*$/i);
+    if (m) {
+      if (!ang) ang = m[1].trim();
+      base = rawName.slice(0, m.index).trim();
+    }
+    return {
+      base: base.toLowerCase().replace(/\s+/g, ' '),
+      ang: ang.toLowerCase().replace(/^angkatan\s+/i, '').trim(),
+    };
+  }
+
   function handleWeeklySubmit(e) {
     e.preventDefault();
     const nama = el.wFieldNama.value.trim();
+    const angkatan = el.wFieldAngkatan ? el.wFieldAngkatan.value.trim().replace(/^angkatan\s+/i, '') : '';
     const tanggal = el.wFieldTanggal.value.trim();
     const waktu = el.wFieldWaktu.value.trim();
     const lokasi = el.wFieldLokasi.value.trim();
@@ -2844,6 +2866,7 @@
         bulan: Number(el.wFieldBulan.value),
         minggu: Number(el.wFieldMinggu.value),
         namaKegiatan: nama,
+        angkatan,
         tanggal,
         waktu,
         lokasi,
@@ -2857,6 +2880,7 @@
       const oldList = getWeeklyRecords(state.activeYear);
       const idx = oldList.findIndex((r) => r.id === id);
       if (idx !== -1) {
+        payload.linkedRecordId = oldList[idx].linkedRecordId || null;
         if (targetYear !== state.activeYear) {
           oldList.splice(idx, 1);
           getWeeklyRecords(targetYear).push({ ...payload, id });
@@ -2869,12 +2893,26 @@
         }
       }
     } else {
-      getWeeklyRecords(targetYear).push(payload);
+      const list = getWeeklyRecords(targetYear);
+      const newKey = parseWeeklyNameAndAngkatan(payload.namaKegiatan, payload.angkatan);
+      const dupIdx = newKey.ang
+        ? list.findIndex((w) => {
+            if (w.satpel !== payload.satpel || w.bulan !== payload.bulan || w.minggu !== payload.minggu) return false;
+            const wk = parseWeeklyNameAndAngkatan(w.namaKegiatan, w.angkatan);
+            return wk.base === newKey.base && wk.ang === newKey.ang;
+          })
+        : -1;
+      if (dupIdx !== -1) {
+        list[dupIdx] = { ...list[dupIdx], ...payload, id: list[dupIdx].id, linkedRecordId: list[dupIdx].linkedRecordId || null };
+        toast('Pelatihan & angkatan yang sama sudah ada di minggu ini — jadwal diperbarui.', 'info');
+      } else {
+        list.push(payload);
+        toast('Jadwal kegiatan mingguan berhasil ditambahkan.', 'success');
+      }
       if (targetYear !== state.activeYear) {
         state.activeYear = targetYear;
         try { localStorage.setItem(ACTIVE_YEAR_KEY, String(targetYear)); } catch (err) { /* ignore */ }
       }
-      toast('Jadwal kegiatan mingguan berhasil ditambahkan.', 'success');
     }
 
     saveWeeklyRecords();
@@ -3849,7 +3887,7 @@
 
         el.wFieldTanggal.value = formatIndonesianSchedule(wCalState.startDate, wCalState.endDate || wCalState.startDate);
         el.wFieldBulan.value = String(wCalState.startDate.getMonth() + 1);
-        el.wFieldMinggu.value = String(Math.min(5, Math.ceil(wCalState.startDate.getDate() / 7)));
+        el.wFieldMinggu.value = String(getCalendarWeekOfMonth(wCalState.startDate));
         if (picked.getMonth() !== wCalState.viewMonth || picked.getFullYear() !== wCalState.viewYear) {
           wCalState.viewMonth = picked.getMonth();
           wCalState.viewYear = picked.getFullYear();
@@ -4030,6 +4068,17 @@
     });
   }
 
+  function getCalendarWeekOfMonth(d) {
+    const firstOfMonth = makeLocalDate(d.getFullYear(), d.getMonth(), 1);
+    const startOffset = (firstOfMonth.getDay() + 6) % 7; // Senin=0 .. Minggu=6
+    return Math.min(5, Math.floor((d.getDate() - 1 + startOffset) / 7) + 1);
+  }
+
+  function datesOverlap(aStart, aEnd, bStart, bEnd) {
+    if (!aStart || !aEnd || !bStart || !bEnd) return false;
+    return dateTime(aStart) <= dateTime(bEnd) && dateTime(bStart) <= dateTime(aEnd);
+  }
+
   function syncWeeklyFromTrainingRecord(record) {
     if (!record || !record.id) return;
     // Remove previous auto-synced weekly entries for this training record
@@ -4039,12 +4088,55 @@
       }
     });
 
-    const angStr = /^angkatan\b/i.test(String(record.angkatan || '').trim())
-      ? String(record.angkatan).trim()
-      : `Angkatan ${String(record.angkatan || '').trim()}`;
+    const angNum = String(record.angkatan || '').trim().replace(/^angkatan\s+/i, '');
+    const angStr = `Angkatan ${angNum}`;
     const namaKegiatan = `${record.namaPelatihan} (${angStr})`;
     const lokasi = record.lokasi || '-';
+    const recKey = parseWeeklyNameAndAngkatan(record.namaPelatihan, angNum);
     const { startDate, endDate } = parseScheduleText(record.jadwal, record.tahun);
+
+    const upsertWeeklyBucket = (yr, mo, wk, tanggalStr, bStart, bEnd) => {
+      const list = getWeeklyRecords(yr);
+      // Cek apakah sudah ada jadwal (manual/sebelumnya) dengan pelatihan & angkatan yang sama di bulan yang sama
+      const existingIdx = list.findIndex((w) => {
+        if (w.satpel !== record.satpel || w.bulan !== mo) return false;
+        const wkKey = parseWeeklyNameAndAngkatan(w.namaKegiatan, w.angkatan);
+        if (wkKey.base !== recKey.base || wkKey.ang !== recKey.ang) return false;
+        if (w.minggu === wk) return true;
+        if (String(w.tanggal || '').trim().toLowerCase() === String(tanggalStr || '').trim().toLowerCase()) return true;
+        const wParsed = parseScheduleText(w.tanggal, yr);
+        return datesOverlap(wParsed.startDate, wParsed.endDate, bStart, bEnd);
+      });
+
+      if (existingIdx !== -1) {
+        const cur = list[existingIdx];
+        list[existingIdx] = normalizeWeeklyRecord({
+          ...cur,
+          minggu: wk,
+          angkatan: cur.angkatan || angNum,
+          lokasi: cur.lokasi && cur.lokasi !== '-' ? cur.lokasi : lokasi,
+          peserta: cur.peserta !== null && cur.peserta > 0 ? cur.peserta : record.peserta,
+          linkedRecordId: record.id,
+        }, yr);
+        return;
+      }
+
+      list.push(
+        normalizeWeeklyRecord({
+          tahun: yr,
+          satpel: record.satpel,
+          bulan: mo,
+          minggu: wk,
+          namaKegiatan,
+          angkatan: angNum,
+          tanggal: tanggalStr,
+          waktu: '07.30 – 16.15 WIB',
+          lokasi,
+          peserta: record.peserta,
+          linkedRecordId: record.id,
+        }, yr)
+      );
+    };
 
     const buckets = new Map();
     if (startDate && endDate && dateTime(endDate) >= dateTime(startDate)) {
@@ -4053,7 +4145,7 @@
         const d = makeLocalDate(startDate.getFullYear(), startDate.getMonth(), startDate.getDate() + i);
         const yr = d.getFullYear();
         const mo = d.getMonth() + 1;
-        const wk = Math.min(5, Math.floor((d.getDate() - 1) / 7) + 1);
+        const wk = getCalendarWeekOfMonth(d);
         const key = `${yr}-${mo}-${wk}`;
         if (!buckets.has(key)) {
           buckets.set(key, { tahun: yr, bulan: mo, minggu: wk, start: d, end: d });
@@ -4066,36 +4158,10 @@
     if (buckets.size === 0) {
       const yr = Number(record.tahun) || state.activeYear;
       const mo = Number(record.bulan) || 1;
-      getWeeklyRecords(yr).push(
-        normalizeWeeklyRecord({
-          tahun: yr,
-          satpel: record.satpel,
-          bulan: mo,
-          minggu: 1,
-          namaKegiatan,
-          tanggal: record.jadwal,
-          waktu: '07.30 – 16.15 WIB',
-          lokasi,
-          peserta: record.peserta,
-          linkedRecordId: record.id,
-        }, yr)
-      );
+      upsertWeeklyBucket(yr, mo, 1, record.jadwal, null, null);
     } else {
       buckets.forEach((b) => {
-        getWeeklyRecords(b.tahun).push(
-          normalizeWeeklyRecord({
-            tahun: b.tahun,
-            satpel: record.satpel,
-            bulan: b.bulan,
-            minggu: b.minggu,
-            namaKegiatan,
-            tanggal: formatIndonesianSchedule(b.start, b.end),
-            waktu: '07.30 – 16.15 WIB',
-            lokasi,
-            peserta: record.peserta,
-            linkedRecordId: record.id,
-          }, b.tahun)
-        );
+        upsertWeeklyBucket(b.tahun, b.bulan, b.minggu, formatIndonesianSchedule(b.start, b.end), b.start, b.end);
       });
     }
 

@@ -271,14 +271,13 @@
               <select id="fieldBulan" required></select>
             </div>
             <div class="form-field full">
-              <label for="fieldAngkatan">Angkatan <span class="req">*</span></label>
-              <input type="text" id="fieldAngkatan" placeholder="Contoh: 1 atau 48" required />
-            </div>
-
-            <div class="form-field full">
               <label for="fieldNama">Nama Pelatihan <span class="req">*</span></label>
               <input type="text" id="fieldNama" list="trainingNameList" placeholder="Contoh: Pelatihan SMART ASN" required />
               <datalist id="trainingNameList"></datalist>
+            </div>
+            <div class="form-field full">
+              <label for="fieldAngkatan">Angkatan <span class="req">*</span></label>
+              <input type="text" id="fieldAngkatan" placeholder="Contoh: 1 atau 48" required />
             </div>
 
             <div class="form-field full">
@@ -595,10 +594,14 @@
               </select>
             </div>
 
-            <div class="form-field full">
+            <div class="form-field">
               <label for="wFieldNama">Nama Kegiatan <span class="req">*</span></label>
-              <input type="text" id="wFieldNama" list="weeklyActivityList" placeholder="Contoh: Pembukaan Diklat Manajemen Risiko / Rapat Evaluasi / Podcast Rabu Belajar" required />
+              <input type="text" id="wFieldNama" list="weeklyActivityList" placeholder="Contoh: Pelatihan Kesejahteraan Sosial / Rapat Evaluasi" required />
               <datalist id="weeklyActivityList"></datalist>
+            </div>
+            <div class="form-field">
+              <label for="wFieldAngkatan">Angkatan (Opsional)</label>
+              <input type="text" id="wFieldAngkatan" placeholder="Contoh: 1 atau 51 (kosongkan jika bukan diklat)" />
             </div>
 
             <div class="form-field full">
