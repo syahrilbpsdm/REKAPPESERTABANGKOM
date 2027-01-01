@@ -251,6 +251,16 @@
     return r === 'admin utama' || r === 'admin' || r === 'super admin';
   }
 
+  function getSessionLockedSatpel() {
+    if (isAdminRole()) return null;
+    const r = String(state.session?.role || '').trim().toLowerCase();
+    if (r.includes('pemerintahan') && r.includes('teknis')) return 'pemerintahan_teknis';
+    if (r.includes('sosial') && r.includes('kultural')) return 'sosial_kultural';
+    if (r.includes('hubungan') || r.includes('lembaga')) return 'hubungan_antar_lembaga';
+    if (r.includes('strategis')) return 'kompetensi_strategis';
+    return null;
+  }
+
   function isSatpelOrAdminRole() {
     if (isAdminRole()) return true;
     const r = String(state.session?.role || '').trim().toLowerCase();
@@ -2815,6 +2825,13 @@
       if (el.wFieldAngkatan) el.wFieldAngkatan.value = '';
       el.wFieldWaktu.value = '07.30 – 16.15 WIB';
     }
+    const lockedSatpel = getSessionLockedSatpel();
+    if (lockedSatpel) {
+      el.wFieldSatpel.value = lockedSatpel;
+      el.wFieldSatpel.disabled = true;
+    } else {
+      el.wFieldSatpel.disabled = false;
+    }
     closeWCalendarPanel();
     el.weeklyModal.classList.add('open');
     setTimeout(() => el.wFieldNama.focus(), 80);
@@ -2859,10 +2876,11 @@
       ? Number(el.wFieldTahun.value)
       : state.activeYear;
 
+    const lockedSatpel = getSessionLockedSatpel();
     const payload = normalizeWeeklyRecord(
       {
         tahun: targetYear,
-        satpel: el.wFieldSatpel.value,
+        satpel: lockedSatpel || el.wFieldSatpel.value,
         bulan: Number(el.wFieldBulan.value),
         minggu: Number(el.wFieldMinggu.value),
         namaKegiatan: nama,
@@ -3601,6 +3619,13 @@
       el.fieldTarget.value = 30;
       el.fieldEvaluasi.checked = false;
     }
+    const lockedSatpel = getSessionLockedSatpel();
+    if (lockedSatpel && (lockedSatpel === 'pemerintahan_teknis' || lockedSatpel === 'sosial_kultural')) {
+      el.fieldSatpel.value = lockedSatpel;
+      el.fieldSatpel.disabled = true;
+    } else {
+      el.fieldSatpel.disabled = false;
+    }
     updateFormPreview();
     closeCalendarPanel();
     el.recordModal.classList.add('open');
@@ -4195,9 +4220,13 @@
     const targetYear = state.years.includes(Number(el.fieldTahun.value))
       ? Number(el.fieldTahun.value)
       : state.activeYear;
+    const lockedSatpel = getSessionLockedSatpel();
+    const satpelVal = (lockedSatpel && (lockedSatpel === 'pemerintahan_teknis' || lockedSatpel === 'sosial_kultural'))
+      ? lockedSatpel
+      : el.fieldSatpel.value;
     const payload = {
       tahun: targetYear,
-      satpel: el.fieldSatpel.value,
+      satpel: satpelVal,
       triwulan: Number(el.fieldTriwulan.value) || quarterOfMonth(el.fieldBulan.value),
       bulan: Number(el.fieldBulan.value),
       namaPelatihan: nama,

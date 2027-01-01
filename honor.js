@@ -1104,11 +1104,11 @@
             </div>
             <div class="form-field">
               <label for="hPelSatpel">Satuan Pelaksana (Satpel) <span class="req">*</span></label>
-              <select id="hPelSatpel" required>
+              <select id="hPelSatpel" required ${access.isSatpel ? 'disabled' : ''}>
                 ${SATPEL_OPTIONS.map((s) => `<option value="${s.id}" ${s.id === defaultSatpel ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
               </select>
               <small style="color:var(--text-muted);font-size:11.5px;margin-top:4px;display:block">
-                Default terisi otomatis sesuai akun Satpel yang sedang login.
+                ${access.isSatpel ? 'Otomatis sesuai akun Satpel yang sedang login.' : 'Pilih Satuan Pelaksana pemilik pelatihan.'}
               </small>
             </div>
             <div class="form-error" id="hPelErr"></div>
@@ -1123,7 +1123,7 @@
       backdrop.querySelector('#hPelatihanForm').addEventListener('submit', (e) => {
         e.preventDefault();
         const nama = backdrop.querySelector('#hPelNama').value.trim();
-        const satpelId = backdrop.querySelector('#hPelSatpel').value;
+        const satpelId = access.isSatpel ? access.satpelId : backdrop.querySelector('#hPelSatpel').value;
         if (!nama) {
           const err = backdrop.querySelector('#hPelErr');
           err.textContent = 'Nama pelatihan wajib diisi.';
