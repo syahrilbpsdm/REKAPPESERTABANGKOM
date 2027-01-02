@@ -1596,8 +1596,8 @@
       },
       jadwal_mingguan: {
         title: `Jadwal Kegiatan Mingguan UPT (${y})`,
-        sub: `UPT. Pusat Pengembangan Kompetensi dan Kebijakan Publik · BPSDM Provinsi DKI Jakarta`,
-        printT: `JADWAL KEGIATAN UPT. PUSAT PENGEMBANGAN KOMPETENSI DAN KEBIJAKAN PUBLIK`,
+        sub: `UPT Pusat Pengembangan Kompetensi dan Kebijakan Publik · BPSDM Provinsi DKI Jakarta`,
+        printT: `JADWAL KEGIATAN UPT PUSAT PENGEMBANGAN KOMPETENSI DAN KEBIJAKAN PUBLIK`,
         printS: `BPSDM PROVINSI DKI JAKARTA · TAHUN ${y}`,
       },
       honor_pelatihan: {
@@ -2709,7 +2709,7 @@
 
       <section class="weekly-banner">
         <div>
-          <h2>JADWAL KEGIATAN UPT. PUSAT PENGEMBANGAN KOMPETENSI DAN KEBIJAKAN PUBLIK</h2>
+          <h2>JADWAL KEGIATAN UPT PUSAT PENGEMBANGAN KOMPETENSI DAN KEBIJAKAN PUBLIK</h2>
           <p>BPSDM Provinsi DKI Jakarta · Rekap Kegiatan Mingguan per Satuan Pelaksana</p>
         </div>
         <div class="weekly-period-pill">${esc(periodLabel)}</div>
@@ -3046,7 +3046,7 @@
         h2, h3 { font-family: Calibri, Arial, sans-serif; text-align: center; margin: 2px 0; }
       </style></head>
       <body>
-        <h2>JADWAL KEGIATAN UPT. PUSAT PENGEMBANGAN KOMPETENSI DAN KEBIJAKAN PUBLIK</h2>
+        <h2>JADWAL KEGIATAN UPT PUSAT PENGEMBANGAN KOMPETENSI DAN KEBIJAKAN PUBLIK</h2>
         <h3>BPSDM PROVINSI DKI JAKARTA</h3>
         <h3>${esc(periodLabel)}</h3>
         <br/>

@@ -816,7 +816,7 @@ body.readonly-mode [data-auth-only] {
   color: var(--text-muted);
 }
 
-/* ==================== WEEKLY SCHEDULE (UPT. PPKKP) ==================== */
+/* ==================== WEEKLY SCHEDULE (UPT PPKKP) ==================== */
 .weekly-banner {
   background: linear-gradient(135deg, #0f2942 0%, #1a3b5c 100%);
   color: #ffffff;
