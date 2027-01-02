@@ -3426,14 +3426,14 @@
           <tr>
             <th class="center">No</th>
             <th class="sortable ${state.sortKey === 'nama' ? 'sorted' : ''}" data-sort="nama">Nama Pelatihan ${sortArrow('nama')}</th>
-            <th class="center sortable ${state.sortKey === 'angkatan' ? 'sorted' : ''}" data-sort="angkatan">Jml Angkatan ${sortArrow('angkatan')}</th>
-            <th class="num sortable ${state.sortKey === 'peserta' ? 'sorted' : ''}" data-sort="peserta">Total Peserta ${sortArrow('peserta')}</th>
-            <th class="num sortable ${state.sortKey === 'target' ? 'sorted' : ''}" data-sort="target">Target ${sortArrow('target')}</th>
-            <th class="num sortable ${state.sortKey === 'capaian' ? 'sorted' : ''}" data-sort="capaian">Capaian Target ${sortArrow('capaian')}</th>
-            <th class="num sortable ${state.sortKey === 'lulus' ? 'sorted' : ''}" data-sort="lulus">Total Lulus ${sortArrow('lulus')}</th>
-            <th class="num sortable ${state.sortKey === 'tidakLulus' ? 'sorted' : ''}" data-sort="tidakLulus">Tidak Lulus ${sortArrow('tidakLulus')}</th>
-            <th class="num sortable ${state.sortKey === 'pct' ? 'sorted' : ''}" data-sort="pct">Persentase ${sortArrow('pct')}</th>
-            <th class="center no-print">Evaluasi / Aksi</th>
+            <th class="center sortable ${state.sortKey === 'angkatan' ? 'sorted' : ''}" data-sort="angkatan">Jml<br>Angkatan ${sortArrow('angkatan')}</th>
+            <th class="center sortable ${state.sortKey === 'peserta' ? 'sorted' : ''}" data-sort="peserta">Total<br>Peserta ${sortArrow('peserta')}</th>
+            <th class="center sortable ${state.sortKey === 'target' ? 'sorted' : ''}" data-sort="target">Target ${sortArrow('target')}</th>
+            <th class="center sortable ${state.sortKey === 'capaian' ? 'sorted' : ''}" data-sort="capaian">Capaian<br>Target ${sortArrow('capaian')}</th>
+            <th class="center sortable ${state.sortKey === 'lulus' ? 'sorted' : ''}" data-sort="lulus">Total<br>Lulus ${sortArrow('lulus')}</th>
+            <th class="center sortable ${state.sortKey === 'tidakLulus' ? 'sorted' : ''}" data-sort="tidakLulus">Tidak<br>Lulus ${sortArrow('tidakLulus')}</th>
+            <th class="center sortable ${state.sortKey === 'pct' ? 'sorted' : ''}" data-sort="pct">Persentase ${sortArrow('pct')}</th>
+            <th class="center no-print">Evaluasi /<br>Aksi</th>
           </tr>
         </thead>
         <tbody>${body}</tbody>
