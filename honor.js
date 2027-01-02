@@ -433,11 +433,25 @@
         allowed: true,
         isGuest: false,
         isBendahara: true,
+        isKasubagTU: false,
         isSatpel: false,
         isAdmin: false,
         satpelId: null,
         roleKey: 'bendahara',
         label: 'Bendahara',
+      };
+    }
+    if (roleLower.includes('kasubag')) {
+      return {
+        allowed: true,
+        isGuest: false,
+        isBendahara: false,
+        isKasubagTU: true,
+        isSatpel: false,
+        isAdmin: false,
+        satpelId: null,
+        roleKey: 'kasubag_tu',
+        label: 'Kasubag TU',
       };
     }
     if (roleLower.includes('pemerintahan') && roleLower.includes('teknis')) {
@@ -497,6 +511,11 @@
       mamin: [],
       notifications: [],
       driveWebAppUrl: '',
+      bendaharaPhone: '',
+      satpelPhones: {
+        pemerintahan_teknis: '',
+        sosial_kultural: '',
+      },
     };
   }
 
@@ -512,6 +531,11 @@
           mamin: Array.isArray(parsed.mamin) ? parsed.mamin : [],
           notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
           driveWebAppUrl: String(parsed.driveWebAppUrl || ''),
+          bendaharaPhone: String(parsed.bendaharaPhone || ''),
+          satpelPhones: {
+            pemerintahan_teknis: String(parsed.satpelPhones?.pemerintahan_teknis || ''),
+            sosial_kultural: String(parsed.satpelPhones?.sosial_kultural || ''),
+          },
         };
       }
     } catch (e) { /* ignore */ }
@@ -561,6 +585,8 @@
       mamin: data.mamin,
       notifications: data.notifications,
       driveWebAppUrl: data.driveWebAppUrl || '',
+      bendaharaPhone: data.bendaharaPhone || '',
+      satpelPhones: data.satpelPhones,
     };
   }
 
@@ -573,6 +599,11 @@
       mamin: Array.isArray(remote.mamin) ? remote.mamin : [],
       notifications: Array.isArray(remote.notifications) ? remote.notifications : [],
       driveWebAppUrl: String(remote.driveWebAppUrl || data.driveWebAppUrl || ''),
+      bendaharaPhone: String(remote.bendaharaPhone || data.bendaharaPhone || ''),
+      satpelPhones: {
+        pemerintahan_teknis: String(remote.satpelPhones?.pemerintahan_teknis || data.satpelPhones?.pemerintahan_teknis || ''),
+        sosial_kultural: String(remote.satpelPhones?.sosial_kultural || data.satpelPhones?.sosial_kultural || ''),
+      },
     };
     try {
       localStorage.setItem(HONOR_STORAGE_KEY, JSON.stringify(data));
@@ -841,7 +872,7 @@
 
   function canAccessSatpel(access, satpelId) {
     if (!access.allowed) return false;
-    if (access.isBendahara || access.isAdmin) return true;
+    if (access.isBendahara || access.isKasubagTU || access.isAdmin) return true;
     return access.satpelId === satpelId;
   }
 
@@ -946,11 +977,37 @@
     return [satpelName, pel?.namaPelatihan || 'Pelatihan', ang?.namaAngkatan || 'Angkatan', itemFolder];
   }
 
+  async function sendWablasNotification(phoneOrGroup, message) {
+    const url = (data.driveWebAppUrl || '').trim();
+    const raw = String(phoneOrGroup || '').trim();
+    if (!url || !raw || !message) return { ok: false, skipped: true };
+    const isGroup = /@g\.us$/i.test(raw) || /^\d+-\d+$/.test(raw) || /^120363\d{8,}$/.test(raw);
+    const target = isGroup ? raw : raw.replace(/[^0-9]/g, '');
+    if (!target) return { ok: false, skipped: true };
+    try {
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'send_wa',
+          phone: target,
+          isGroup,
+          message,
+        }),
+      });
+      const json = await resp.json();
+      return json || { ok: false };
+    } catch (err) {
+      console.warn('WA Wablas gagal:', err);
+      return { ok: false, error: err.message };
+    }
+  }
+
   function openDriveSettingsModal() {
     openModal(`
-      <div class="modal modal-sm">
+      <div class="modal" style="max-width:560px;width:95vw">
         <div class="modal-header">
-          <h3>Pengaturan Google Drive</h3>
+          <h3>Pengaturan Google Drive &amp; WA Notifikasi (Wablas)</h3>
           <button class="btn-icon" data-h-close aria-label="Tutup">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
@@ -958,19 +1015,33 @@
         <form id="hDriveForm">
           <div class="modal-body">
             <p style="margin:0 0 12px;font-size:12.5px;color:var(--text-secondary)">
-              Hubungkan dengan <strong>Google Apps Script Web App</strong> (file <code>google-apps-script-drive.gs</code>) agar setiap dokumen yang diupload otomatis tersimpan ke Google Drive dan dapat dibuka lintas perangkat.
+              Hubungkan dengan <strong>Google Apps Script Web App</strong> untuk menyimpan dokumen ke Google Drive sekaligus mengirim notifikasi WA otomatis melalui <strong>Wablas</strong>.
             </p>
-            <div class="form-field" style="margin-bottom:10px">
+            <div class="form-field" style="margin-bottom:12px">
               <label for="hDriveUrl">URL Web App Google Apps Script</label>
               <input type="url" id="hDriveUrl" value="${esc(data.driveWebAppUrl || '')}" placeholder="https://script.google.com/macros/s/.../exec" />
-              <small style="color:var(--text-muted);font-size:11.5px;margin-top:4px;display:block">
-                Kosongkan jika hanya ingin menyimpan lokal di browser ini (IndexedDB).
-              </small>
             </div>
-            <div id="hDriveTestStatus" style="font-size:12px;margin-top:6px"></div>
+            <div class="form-field" style="margin-bottom:12px">
+              <label for="hBendaharaPhone">Nomor WA / ID Grup Bendahara <span class="req">*</span></label>
+              <input type="text" id="hBendaharaPhone" value="${esc(data.bendaharaPhone || '')}" placeholder="08... atau ID Grup 120363..." />
+            </div>
+            <div class="form-grid">
+              <div class="form-field">
+                <label for="hSatPhonePT">No. WA / ID Grup Pem. &amp; Teknis (Opsional)</label>
+                <input type="text" id="hSatPhonePT" value="${esc(data.satpelPhones?.pemerintahan_teknis || '')}" placeholder="08... atau 120363..." />
+              </div>
+              <div class="form-field">
+                <label for="hSatPhoneSK">No. WA / ID Grup Sosial Kultural (Opsional)</label>
+                <input type="text" id="hSatPhoneSK" value="${esc(data.satpelPhones?.sosial_kultural || '')}" placeholder="08... atau 120363..." />
+              </div>
+            </div>
+            <div id="hDriveTestStatus" style="font-size:12px;margin-top:8px"></div>
           </div>
           <div class="modal-footer" style="justify-content:space-between">
-            <button type="button" class="btn btn-sm" id="hBtnTestDrive">Uji Koneksi</button>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button type="button" class="btn btn-sm" id="hBtnTestDrive">Uji Koneksi</button>
+              <button type="button" class="btn btn-sm btn-warning" id="hBtnTestSendWa">Tes Kirim WA</button>
+            </div>
             <div style="display:flex;gap:8px">
               <button type="button" class="btn" data-h-close>Batal</button>
               <button type="submit" class="btn btn-primary">Simpan</button>
@@ -980,6 +1051,9 @@
       </div>
     `, (backdrop, close) => {
       const urlInput = backdrop.querySelector('#hDriveUrl');
+      const benInput = backdrop.querySelector('#hBendaharaPhone');
+      const ptInput = backdrop.querySelector('#hSatPhonePT');
+      const skInput = backdrop.querySelector('#hSatPhoneSK');
       const statusEl = backdrop.querySelector('#hDriveTestStatus');
       backdrop.querySelector('#hBtnTestDrive').addEventListener('click', async () => {
         const u = urlInput.value.trim();
@@ -987,14 +1061,15 @@
           statusEl.innerHTML = '<span style="color:var(--warning)">Masukkan URL Web App terlebih dahulu.</span>';
           return;
         }
-        statusEl.innerHTML = '<span style="color:var(--text-muted)">Menguji koneksi ke Google Drive...</span>';
+        statusEl.innerHTML = '<span style="color:var(--text-muted)">Menguji koneksi ke Google Drive &amp; Wablas...</span>';
         try {
           const r = await fetch(u);
           const j = await r.json();
           if (j && j.ok) {
-            statusEl.innerHTML = j.configured
-              ? '<span style="color:var(--success);font-weight:700">✓ Terhubung ke Google Drive & ROOT_FOLDER_ID siap.</span>'
-              : '<span style="color:var(--warning);font-weight:700">! Web App aktif, tetapi ROOT_FOLDER_ID di Apps Script belum diisi.</span>';
+            statusEl.innerHTML = `
+              <div style="color:${j.configured ? 'var(--success)' : 'var(--warning)'};font-weight:700">${j.configured ? '✓ Google Drive siap' : '! ROOT_FOLDER_ID belum diisi'}</div>
+              <div style="color:${j.wablasConfigured ? 'var(--success)' : 'var(--warning)'};font-weight:700">${j.wablasConfigured ? '✓ Wablas siap mengirim WA' : '! Konfigurasi Wablas di Apps Script belum lengkap'}</div>
+            `;
           } else {
             statusEl.innerHTML = '<span style="color:var(--danger)">Respons tidak valid dari Apps Script.</span>';
           }
@@ -1003,12 +1078,47 @@
         }
       });
 
+      backdrop.querySelector('#hBtnTestSendWa').addEventListener('click', async () => {
+        const u = urlInput.value.trim();
+        const target = benInput.value.trim();
+        if (!u || !target) {
+          statusEl.innerHTML = '<span style="color:var(--warning)">Isi URL Web App dan Nomor WA Bendahara terlebih dahulu.</span>';
+          return;
+        }
+        const isGroup = /@g\.us$/i.test(target) || /^\d+-\d+$/.test(target) || /^120363\d{8,}$/.test(target);
+        statusEl.innerHTML = '<span style="color:var(--text-muted)">Mengirim pesan WA tes via Wablas...</span>';
+        try {
+          const resp = await fetch(u, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+              action: 'send_wa',
+              phone: isGroup ? target : target.replace(/[^0-9]/g, ''),
+              isGroup,
+              message: '*[TES BANGKOM JPPC - ANGGARAN]* Koneksi WA Bendahara berhasil terhubung.',
+            }),
+          });
+          const j = await resp.json();
+          if (j && j.ok) {
+            statusEl.innerHTML = `<span style="color:var(--success);font-weight:700">✓ Pesan WA tes berhasil dikirim ke ${esc(target)}!</span>`;
+          } else {
+            const errDetail = j?.error || j?.response?.message || JSON.stringify(j?.response || j);
+            statusEl.innerHTML = `<span style="color:var(--danger);font-weight:700">✗ Gagal kirim WA: ${esc(errDetail)}</span>`;
+          }
+        } catch (err) {
+          statusEl.innerHTML = `<span style="color:var(--danger)">✗ Error: ${esc(err.message)}</span>`;
+        }
+      });
+
       backdrop.querySelector('#hDriveForm').addEventListener('submit', (e) => {
         e.preventDefault();
         data.driveWebAppUrl = urlInput.value.trim();
+        data.bendaharaPhone = benInput.value.trim();
+        data.satpelPhones.pemerintahan_teknis = ptInput.value.trim();
+        data.satpelPhones.sosial_kultural = skInput.value.trim();
         persist();
         close();
-        deps.toast(data.driveWebAppUrl ? 'Integrasi Google Drive berhasil disimpan & disinkronkan.' : 'Penyimpanan kembali ke mode lokal browser.', 'success');
+        deps.toast('Pengaturan Google Drive & WA Bendahara disimpan.', 'success');
         renderPage(document.getElementById('viewRoot'));
       });
     });
@@ -1540,7 +1650,7 @@
             <div class="form-grid">
               <div class="form-field full">
                 <label for="hnNama">Nama Narasumber <span class="req">*</span></label>
-                <input type="text" id="hnNama" value="${esc(existing?.nama || '')}" placeholder="Nama lengkap beserta gelar" required />
+                <input type="text" id="hnNama" value="${esc(existing?.nama || '')}" placeholder="Nama lengkap" required />
               </div>
               <div class="form-field full">
                 <label for="hnNPWP">Nomor NPWP</label>
@@ -1911,6 +2021,16 @@
         });
         persist();
         close();
+        const satPhone = data.satpelPhones?.[item.satpel_id] || '';
+        if (satPhone) {
+          sendWablasNotification(satPhone, [
+            '*[BANGKOM JPPC - DOKUMEN PERLU REVISI]*',
+            `Item: *${itemLabel}*`,
+            `Pelatihan: ${pel?.namaPelatihan || '-'} (${ang?.namaAngkatan || '-'})`,
+            `Dokumen: *${docDef.label}*`,
+            `Catatan Bendahara: "${note}"`,
+          ].join('\n'));
+        }
         deps.toast(`Permintaan revisi untuk "${docDef.label}" dikirim ke Satpel.`, 'warning');
         if (onDone) onDone();
       });
@@ -2047,6 +2167,17 @@
           });
           persist();
           close();
+          const satPhone = data.satpelPhones?.[item.satpel_id] || '';
+          if (satPhone) {
+            sendWablasNotification(satPhone, [
+              '*[BANGKOM JPPC - PEMBAYARAN LUNAS]*',
+              `Item: *${itemLabel}*`,
+              `Pelatihan: ${pel?.namaPelatihan || '-'} (${ang?.namaAngkatan || '-'})`,
+              `Nominal Transfer: *${fmtRp(amount)}*`,
+              `Tanggal Transfer: ${fmtDateOnly(dateVal)}`,
+              'Bukti transfer sudah diunggah & dapat diunduh di dashboard.',
+            ].join('\n'));
+          }
           deps.toast('Pembayaran berhasil dikonfirmasi! Bukti transfer tersinkron ke Satpel.', 'success');
           if (onDone) onDone();
         } catch (err) {
@@ -2107,6 +2238,18 @@
       linkRoute: route,
     });
     persist();
+    if (data.bendaharaPhone) {
+      sendWablasNotification(data.bendaharaPhone, [
+        wasRevision ? '*[BANGKOM JPPC - PENGAJUAN SELESAI DIREVISI]*' : '*[BANGKOM JPPC - PENGAJUAN ANGGARAN BARU]*',
+        `Dari: *${SATPEL_INFO[item.satpel_id]?.name || item.satpel_id}*`,
+        `Pelatihan: ${pel?.namaPelatihan || '-'} (${ang?.namaAngkatan || '-'})`,
+        `Item: *${itemLabel}*`,
+        '',
+        'Mohon diverifikasi melalui menu Administrasi Anggaran Bangkom.',
+      ].join('\n')).then((res) => {
+        if (res.ok) deps.toast('Notifikasi WA terkirim ke Bendahara.', 'success');
+      });
+    }
     deps.toast('Pengajuan berhasil dikirim ke Bendahara.', 'success');
     renderPage(document.getElementById('viewRoot'));
   }
@@ -2231,8 +2374,20 @@
         });
       }
 
-      persist();
+        persist();
       deps.toast(wasRevision ? `Dokumen revisi "${docDef.label}" berhasil diunggah ulang & dikirim ke Bendahara.` : `Dokumen "${docDef.label}" berhasil diunggah.`, 'success');
+      if (wasRevision && data.bendaharaPhone) {
+        const pel = getPelatihanById(item.pelatihanId);
+        const ang = getAngkatanById(item.angkatanId);
+        const itemLabel = type === 'narasumber' ? `Honor Narasumber ${item.nama}` : `Mamin ${fmtDateOnly(item.tanggal)}`;
+        sendWablasNotification(data.bendaharaPhone, [
+          '*[BANGKOM JPPC - DOKUMEN REVISI DIUNGGAH]*',
+          `Dari: *${SATPEL_INFO[item.satpel_id]?.short || ''}*`,
+          `Pelatihan: ${pel?.namaPelatihan || '-'} (${ang?.namaAngkatan || '-'})`,
+          `Item: *${itemLabel}*`,
+          `Dokumen diperbaiki: *${docDef.label}*`,
+        ].join('\n'));
+      }
       renderPage(document.getElementById('viewRoot'));
     } catch (err) {
       deps.toast(err.message, 'danger');
@@ -2269,7 +2424,7 @@
       renderItemDetail(container, access, 'narasumber');
     } else if (ui.page === 'detail_mamin') {
       renderItemDetail(container, access, 'mamin');
-    } else if (access.isBendahara || (access.isAdmin && ui.adminMode === 'bendahara')) {
+    } else if (access.isBendahara || access.isKasubagTU || (access.isAdmin && ui.adminMode === 'bendahara')) {
       renderBendaharaDashboard(container, access);
     } else {
       renderSatpelHome(container, access);
@@ -2294,6 +2449,13 @@
   }
 
   function renderRoleBanner(access) {
+    if (access.isKasubagTU) {
+      return `
+        <div class="h-role-banner">
+          <div><strong>Mode Kasubag TU (Lihat Saja):</strong> Memantau seluruh pengajuan honor narasumber &amp; mamin dari kedua Satpel tanpa akses verifikasi, revisi, atau pembayaran.</div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="h-badge menunggu_verifikasi">Hanya Lihat</span><span class="h-badge lunas">Semua Satpel</span></div>
+        </div>`;
+    }
     if (access.isBendahara) {
       return `
         <div class="h-role-banner bendahara">
@@ -2659,7 +2821,7 @@
                       <td class="num"><strong>${fmtRp(n.honorNetto)}</strong></td>
                       <td>${renderStatusBadge(n.status)}</td>
                       <td style="text-align:right">
-                        <button type="button" class="btn btn-sm ${n.status === 'lunas' || n.status === 'draft' ? '' : 'btn-primary'}" data-open-nar="${esc(n.id)}">${n.status === 'lunas' ? 'Detail' : (n.status === 'draft' ? 'Lihat Detail' : 'Periksa &amp; Verifikasi')}</button>
+                        <button type="button" class="btn btn-sm ${access.isKasubagTU || n.status === 'lunas' || n.status === 'draft' ? '' : 'btn-primary'}" data-open-nar="${esc(n.id)}">${access.isKasubagTU ? 'Lihat Detail' : (n.status === 'lunas' ? 'Detail' : (n.status === 'draft' ? 'Lihat Detail' : 'Periksa &amp; Verifikasi'))}</button>
                       </td>
                     </tr>
                   `).join('')}
@@ -2674,7 +2836,7 @@
                       <td class="num"><strong>${fmtRp(ma.totalNetto)}</strong></td>
                       <td>${renderStatusBadge(m.status)}</td>
                       <td style="text-align:right">
-                        <button type="button" class="btn btn-sm ${m.status === 'lunas' || m.status === 'draft' ? '' : 'btn-primary'}" data-open-mam="${esc(m.id)}">${m.status === 'lunas' ? 'Detail' : (m.status === 'draft' ? 'Lihat Detail' : 'Periksa &amp; Verifikasi')}</button>
+                        <button type="button" class="btn btn-sm ${access.isKasubagTU || m.status === 'lunas' || m.status === 'draft' ? '' : 'btn-primary'}" data-open-mam="${esc(m.id)}">${access.isKasubagTU ? 'Lihat Detail' : (m.status === 'lunas' ? 'Detail' : (m.status === 'draft' ? 'Lihat Detail' : 'Periksa &amp; Verifikasi'))}</button>
                       </td>
                     </tr>`;
                   }).join('')}
@@ -3082,7 +3244,7 @@
     container.innerHTML = `
       <div class="h-breadcrumb">
         <button type="button" data-h-home>Administrasi Anggaran Bangkom</button>
-        ${!access.isBendahara ? `
+        ${!(access.isBendahara || access.isKasubagTU) ? `
           <span class="sep">/</span>
           <button type="button" data-h-pel>${esc(pel.namaPelatihan)}</button>
           <span class="sep">/</span>

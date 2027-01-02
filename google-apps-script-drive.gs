@@ -16,11 +16,19 @@
 
 const ROOT_FOLDER_ID = '1YOLgUihVuNZQQCgnD7P60NbrIU_LwT1S';
 
+// Konfigurasi WhatsApp Gateway (Wablas) untuk notifikasi Administrasi Persuratan
+// Isi domain server Wablas Anda (contoh: 'https://pati.wablas.com' atau 'https://solo.wablas.com')
+const WABLAS_DOMAIN = 'https://jogja.wablas.com';
+const WABLAS_TOKEN = 'I8n1zq4XggdbHEU6vuZD4FGlOYk4NluophelBThFotWa8PdHM9Yux8W';
+const WABLAS_SECRET_KEY = 'JWZPxFTZ';
+const DEFAULT_KASUBAG_TU_PHONE = ''; // Opsional: isi nomor default Kasubag TU (mis. '6281234567890')
+
 function doGet() {
   return jsonResponse({
     ok: true,
-    service: 'Bangkom Honor Pelatihan - Google Drive Bridge',
+    service: 'Bangkom Honor & Persuratan - Google Drive & Wablas Bridge',
     configured: ROOT_FOLDER_ID && ROOT_FOLDER_ID !== 'GANTI_DENGAN_FOLDER_ID_GOOGLE_DRIVE',
+    wablasConfigured: Boolean(WABLAS_TOKEN && WABLAS_TOKEN !== 'GANTI_DENGAN_TOKEN_WABLAS' && !WABLAS_DOMAIN.includes('GANTI_DOMAIN_WABLAS')),
   });
 }
 
@@ -32,6 +40,10 @@ function doPost(e) {
 
     const body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     const action = body.action || 'upload';
+
+    if (action === 'send_wa') {
+      return handleSendWablas(body);
+    }
 
     if (action === 'delete') {
       if (body.driveFileId) {
@@ -80,6 +92,58 @@ function doPost(e) {
   } catch (err) {
     return jsonResponse({ ok: false, error: String(err && err.message ? err.message : err) });
   }
+}
+
+function handleSendWablas(body) {
+  if (!WABLAS_TOKEN || WABLAS_TOKEN === 'GANTI_DENGAN_TOKEN_WABLAS' || WABLAS_DOMAIN.includes('GANTI_DOMAIN_WABLAS')) {
+    return jsonResponse({ ok: false, skipped: true, error: 'WABLAS_DOMAIN atau WABLAS_TOKEN belum diisi di Google Apps Script.' });
+  }
+  const raw = String(body.phone || DEFAULT_KASUBAG_TU_PHONE || '').trim();
+  const message = String(body.message || '').trim();
+  if (!raw || !message) {
+    return jsonResponse({ ok: false, skipped: true, error: 'Nomor/ID Grup WA tujuan atau pesan kosong.' });
+  }
+
+  const isGroup = Boolean(body.isGroup) || /@g\.us$/i.test(raw) || /^\d+-\d+$/.test(raw) || /^120363\d{8,}$/.test(raw);
+  let target = raw;
+  if (!isGroup) {
+    const digits = raw.replace(/[^0-9]/g, '');
+    target = digits.startsWith('0') ? ('62' + digits.slice(1)) : digits;
+  }
+  if (!target) {
+    return jsonResponse({ ok: false, skipped: true, error: 'Format nomor/ID Grup WA tidak valid.' });
+  }
+
+  const endpoint = WABLAS_DOMAIN.replace(/\/+$/, '') + '/api/send-message';
+  const payload = {
+    phone: target,
+    message: message,
+  };
+  if (isGroup) {
+    payload.isGroup = 'true';
+  }
+  const authHeader = (WABLAS_SECRET_KEY && WABLAS_SECRET_KEY !== 'GANTI_DENGAN_SECRET_KEY_WABLAS')
+    ? (WABLAS_TOKEN + '.' + WABLAS_SECRET_KEY)
+    : WABLAS_TOKEN;
+  const resp = UrlFetchApp.fetch(endpoint, {
+    method: 'post',
+    headers: {
+      Authorization: authHeader,
+    },
+    payload: payload,
+    muteHttpExceptions: true,
+  });
+  const code = resp.getResponseCode();
+  const text = resp.getContentText();
+  let parsed = null;
+  try { parsed = JSON.parse(text); } catch (err) { /* ignore */ }
+  const ok = code >= 200 && code < 300 && (!parsed || parsed.status !== false);
+  return jsonResponse({
+    ok: ok,
+    statusCode: code,
+    error: !ok ? ((parsed && (parsed.message || parsed.error)) || text || ('HTTP ' + code)) : '',
+    response: parsed || text,
+  });
 }
 
 function getOrCreateSubfolder(parent, name) {

@@ -7,6 +7,7 @@
   <link rel="icon" type="image/png" href="logo-jppc-icon.png" />
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="honor.css" />
+  <link rel="stylesheet" href="persuratan.css" />
 </head>
 <body>
   <div class="app-shell">
@@ -82,11 +83,16 @@
       </div>
 
       <div class="nav-section" id="navSectionHonor" data-honor-nav>
-        <div class="nav-label">Keuangan &amp; Honor</div>
+        <div class="nav-label">Keuangan &amp; Persuratan</div>
         <button class="nav-item" id="navHonorPelatihan" data-view="honor_pelatihan" data-honor-nav>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg>
           <span>Administrasi Anggaran Bangkom</span>
           <span class="nav-badge danger" id="navCountHonor" hidden>0</span>
+        </button>
+        <button class="nav-item" id="navPersuratan" data-view="persuratan">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+          <span>Administrasi Persuratan</span>
+          <span class="nav-badge danger" id="navCountPersuratan" hidden>0</span>
         </button>
       </div>
 
@@ -484,6 +490,7 @@
               <select id="accRole">
                 <option value="Admin">Admin</option>
                 <option value="Bendahara">Bendahara</option>
+                <option value="Kasubag TU">Kasubag TU</option>
                 <option value="Admin Pemerintahan &amp; Teknis">Admin Pemerintahan &amp; Teknis</option>
                 <option value="Admin Sosial Kultural">Admin Sosial Kultural</option>
                 <option value="Admin Hubungan Antar Lembaga">Admin Hubungan Antar Lembaga</option>
@@ -741,6 +748,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <script src="data.js"></script>
   <script src="honor.js"></script>
+  <script src="persuratan.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -184,6 +184,14 @@
       isPrimary: false,
       createdAt: new Date().toISOString(),
     };
+    const defaultKasubagTU = {
+      username: 'kasubagtu',
+      displayName: 'Kasubag TU UPT PPKKP',
+      role: 'Kasubag TU',
+      passwordHash: sha256Hex('kasubagtu2026'),
+      isPrimary: false,
+      createdAt: new Date().toISOString(),
+    };
     const ensureBendahara = (list) => {
       const seededFlag = 'bangkom_bendahara_seeded_v1';
       if (localStorage.getItem(seededFlag) !== '1') {
@@ -191,6 +199,13 @@
           list.push(defaultBendahara);
         }
         try { localStorage.setItem(seededFlag, '1'); } catch (e) { /* ignore */ }
+      }
+      const seededKasubagFlag = 'bangkom_kasubag_seeded_v1';
+      if (localStorage.getItem(seededKasubagFlag) !== '1') {
+        if (!list.some((a) => String(a.role || '').toLowerCase().includes('kasubag') || String(a.username || '').toLowerCase() === 'kasubagtu')) {
+          list.push(defaultKasubagTU);
+        }
+        try { localStorage.setItem(seededKasubagFlag, '1'); } catch (e) { /* ignore */ }
       }
       return list;
     };
@@ -224,7 +239,7 @@
         }
       }
     } catch (e) { /* ignore */ }
-    return [defaultAdmin, defaultBendahara];
+    return [defaultAdmin, defaultBendahara, defaultKasubagTU];
   }
 
   function saveAuthAccounts(list) {
@@ -269,6 +284,7 @@
 
   function canAddDataInCurrentView() {
     if (!isAuthenticated()) return false;
+    if (state.view === 'honor_pelatihan' || state.view === 'persuratan') return false;
     if (state.view === 'jadwal_mingguan') return true;
     return isSatpelOrAdminRole();
   }
@@ -320,6 +336,9 @@
     }
     if (window.HonorModule) {
       window.HonorModule.updateBadges();
+    }
+    if (window.PersuratanModule) {
+      window.PersuratanModule.updateBadges();
     }
   }
 
@@ -395,6 +414,10 @@
     if (state.view === 'honor_pelatihan') {
       state.view = 'overview';
       if (window.HonorModule) window.HonorModule.clearHash();
+    }
+    if (state.view === 'persuratan') {
+      state.view = 'overview';
+      if (window.PersuratanModule) window.PersuratanModule.clearHash();
     }
     render();
     toast('Anda keluar. Dashboard kembali ke mode lihat saja.', 'info');
@@ -1005,6 +1028,7 @@
       annualTargetsByYear: state.annualTargetsByYear,
       accounts: loadAuthAccounts(),
       honorData: window.HonorModule ? window.HonorModule.getExportData() : null,
+      persuratanData: window.PersuratanModule ? window.PersuratanModule.getExportData() : null,
       updatedAt: new Date().toISOString(),
       updatedBy: state.session?.username || 'system',
     };
@@ -1092,6 +1116,10 @@
 
       if (data.honorData && window.HonorModule) {
         window.HonorModule.applyRemoteData(data.honorData);
+      }
+
+      if (data.persuratanData && window.PersuratanModule) {
+        window.PersuratanModule.applyRemoteData(data.persuratanData);
       }
 
       populateCalendarSelects();
@@ -1578,6 +1606,12 @@
         printT: `ADMINISTRASI HONOR PELATIHAN — JPPC BPSDM`,
         printS: `Satpel Pemerintahan & Teknis · Satpel Sosial Kultural · Bendahara`,
       },
+      persuratan: {
+        title: `Administrasi Persuratan`,
+        sub: `Pengajuan Surat Satuan Pelaksana & Pemeriksaan oleh Kasubag TU UPT PPKKP`,
+        printT: `ADMINISTRASI PERSURATAN — UPT PPKKP BPSDM`,
+        printS: `Pengajuan Surat Satuan Pelaksana & Verifikasi Kasubag TU`,
+      },
     };
     const h = headers[state.view] || headers.overview;
     el.pageTitle.textContent = h.title;
@@ -1662,6 +1696,24 @@
       }
       if (window.HonorModule) {
         window.HonorModule.renderPage(el.viewRoot);
+      }
+      return;
+    }
+
+    if (state.view === 'persuratan') {
+      if (!isAuthenticated()) {
+        state.view = 'overview';
+        if (window.PersuratanModule) window.PersuratanModule.clearHash();
+        updateHeader();
+        renderOverview();
+        openLoginModal('Silakan login terlebih dahulu untuk mengakses Administrasi Persuratan.', () => {
+          state.view = 'persuratan';
+          render();
+        });
+        return;
+      }
+      if (window.PersuratanModule) {
+        window.PersuratanModule.renderPage(el.viewRoot);
       }
       return;
     }
@@ -3238,9 +3290,9 @@
             <th class="sortable ${state.sortKey === 'bulan' ? 'sorted' : ''}" data-sort="bulan">Jadwal Pelaksanaan ${sortArrow('bulan')}</th>
             <th class="num sortable ${state.sortKey === 'peserta' ? 'sorted' : ''}" data-sort="peserta">Peserta ${sortArrow('peserta')}</th>
             <th class="num sortable ${state.sortKey === 'target' ? 'sorted' : ''}" data-sort="target">Target ${sortArrow('target')}</th>
-            <th class="num sortable ${state.sortKey === 'capaian' ? 'sorted' : ''}" data-sort="capaian">Capaian Target ${sortArrow('capaian')}</th>
+            <th class="num th-wrap sortable ${state.sortKey === 'capaian' ? 'sorted' : ''}" data-sort="capaian">Capaian<br>Target ${sortArrow('capaian')}</th>
             <th class="num sortable ${state.sortKey === 'lulus' ? 'sorted' : ''}" data-sort="lulus">Lulus ${sortArrow('lulus')}</th>
-            <th class="num sortable ${state.sortKey === 'tidakLulus' ? 'sorted' : ''}" data-sort="tidakLulus">Tidak Lulus ${sortArrow('tidakLulus')}</th>
+            <th class="num th-wrap sortable ${state.sortKey === 'tidakLulus' ? 'sorted' : ''}" data-sort="tidakLulus">Tidak<br>Lulus ${sortArrow('tidakLulus')}</th>
             <th class="num sortable ${state.sortKey === 'pct' ? 'sorted' : ''}" data-sort="pct">Persentase ${sortArrow('pct')}</th>
             <th>Keterangan</th>
             <th class="center no-print">Evaluasi</th>
@@ -4850,6 +4902,25 @@
             return;
           }
           if (window.HonorModule) window.HonorModule.openHome();
+        } else if (targetView === 'persuratan') {
+          if (!isAuthenticated()) {
+            el.sidebar.classList.remove('open');
+            el.sidebarBackdrop.classList.remove('open');
+            toast('Untuk mengakses menu Administrasi Persuratan, silakan login terlebih dahulu.', 'warning');
+            openLoginModal('Untuk mengakses menu Administrasi Persuratan, silakan login terlebih dahulu.', () => {
+              state.view = 'persuratan';
+              if (window.PersuratanModule) window.PersuratanModule.openHome();
+              render();
+            });
+            return;
+          }
+          if (window.PersuratanModule && !window.PersuratanModule.getUserAccess(state.session).allowed) {
+            el.sidebar.classList.remove('open');
+            el.sidebarBackdrop.classList.remove('open');
+            toast('Menu ini hanya dapat diakses oleh Satpel, Kasubag TU, dan Admin.', 'warning');
+            return;
+          }
+          if (window.PersuratanModule) window.PersuratanModule.openHome();
         } else {
           const nextHash = targetView === 'overview' ? (window.location.pathname + window.location.search) : `#${targetView}`;
           if (window.location.hash !== (targetView === 'overview' ? '' : `#${targetView}`)) {
@@ -5063,9 +5134,66 @@
       }
     }
 
+    if (window.PersuratanModule) {
+      window.PersuratanModule.init({
+        getSession: () => state.session,
+        getActiveYear: () => state.activeYear,
+        onNavigatePersuratan: () => {
+          if (!isAuthenticated()) {
+            state.view = 'overview';
+            window.PersuratanModule.clearHash(true);
+            render();
+            openLoginModal('Silakan login terlebih dahulu untuk mengakses Administrasi Persuratan.', () => {
+              state.view = 'persuratan';
+              render();
+            });
+            return;
+          }
+          state.view = 'persuratan';
+          render();
+        },
+        onStateChanged: () => scheduleCloudPush(),
+        toast: (msg, type) => toast(msg, type),
+        confirm: (title, msg, cb) => openConfirm(title, msg, cb),
+      });
+
+      const hasPersuratanHash = window.PersuratanModule.parseHash();
+      if (hasPersuratanHash) {
+        if (isAuthenticated()) {
+          state.view = 'persuratan';
+        } else {
+          state.view = 'overview';
+          window.PersuratanModule.clearHash(true);
+          setTimeout(() => {
+            openLoginModal('Halaman Administrasi Persuratan wajib login terlebih dahulu.', () => {
+              state.view = 'persuratan';
+              render();
+            });
+          }, 120);
+        }
+      }
+    }
+
     const VALID_VIEWS = ['overview', 'all', 'grouped', 'pemerintahan_teknis', 'sosial_kultural', 'tidak_lulus', 'jadwal_mingguan'];
     const applyRouteFromHash = () => {
       const h = window.location.hash || '';
+      if (h.startsWith('#persuratan') && window.PersuratanModule) {
+        if (!isAuthenticated()) {
+          state.view = 'overview';
+          window.PersuratanModule.clearHash(true);
+          render();
+          openLoginModal('Halaman Administrasi Persuratan wajib login terlebih dahulu.', () => {
+            state.view = 'persuratan';
+            window.PersuratanModule.openHome();
+            render();
+          });
+          return;
+        }
+        window.PersuratanModule.parseHash();
+        state.view = 'persuratan';
+        render();
+        return;
+      }
       if (h.startsWith('#honor') && window.HonorModule) {
         if (!isAuthenticated()) {
           state.view = 'overview';
