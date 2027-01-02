@@ -2697,37 +2697,22 @@ table.data-table tfoot td {
     break-inside: avoid;
   }
   table.data-table {
-    width: 100% !important;
     min-width: 0 !important;
-    font-size: 9px !important;
-    table-layout: auto !important;
+    font-size: 10px !important;
   }
   table.data-table thead th {
     background: #e2e8f0 !important;
     color: #000 !important;
     position: static !important;
-    padding: 4px 4px !important;
-    font-size: 8.5px !important;
-    white-space: normal !important;
-    line-height: 1.2 !important;
+    padding: 6px !important;
   }
   table.data-table tbody td,
   table.data-table tfoot td {
-    padding: 4px 4px !important;
-    font-size: 9px !important;
+    padding: 5px 6px !important;
+    font-size: 10px !important;
   }
-  .sort-indicator,
   .pct-bar {
     display: none !important;
-  }
-  .pct-cell {
-    min-width: 0 !important;
-  }
-  .training-name {
-    max-width: 160px !important;
-  }
-  .jadwal-cell {
-    max-width: 130px !important;
   }
   .print-signature {
     display: flex !important;
