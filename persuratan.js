@@ -622,12 +622,22 @@
           </div>
           <div class="modal-body">${bodyHtml}</div>
           <div class="modal-footer">
+            <button type="button" class="btn" data-p-fullscreen>⛶ Layar Penuh</button>
             ${driveOpenBtn}
             <a class="btn btn-primary" href="${esc(downloadHref)}" ${rec && rec.blob ? `download="${esc(fileMeta.name)}"` : 'target="_blank" rel="noopener"'}>Download File</a>
             <button type="button" class="btn" data-p-close>Tutup</button>
           </div>
         </div>
       `);
+      const fsBtn = document.querySelector('[data-p-fullscreen]');
+      if (fsBtn) {
+        fsBtn.addEventListener('click', () => {
+          const modalEl = fsBtn.closest('.modal');
+          if (!modalEl) return;
+          const isFs = modalEl.classList.toggle('is-fullscreen');
+          fsBtn.textContent = isFs ? '↙ Keluar Layar Penuh' : '⛶ Layar Penuh';
+        });
+      }
     } catch (err) {
       deps.toast(`Gagal membuka preview: ${err.message}`, 'danger');
     }
