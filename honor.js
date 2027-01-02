@@ -2780,8 +2780,8 @@
 
       ${groups.length ? groups.map((g) => {
         const gBruto = g.narasumber.reduce((s, n) => s + (n.honorKotor || 0), 0);
-        const gNetto = g.narasumber.reduce((s, n) => s + (n.honorNetto || 0), 0);
-        const gMamin = g.mamin.reduce((s, m) => s + getMaminAmounts(m).totalNetto, 0);
+        const gMaminBruto = g.mamin.reduce((s, m) => s + getMaminAmounts(m).bruto, 0);
+        const gTotalBruto = gBruto + gMaminBruto;
         return `
           <div class="h-group-block">
             <div class="h-group-header">
@@ -2793,9 +2793,9 @@
                 </h4>
               </div>
               <div class="h-group-totals">
-                <span>Bruto: <strong>${fmtRp(gBruto)}</strong></span>
-                <span>Netto: <strong>${fmtRp(gNetto)}</strong></span>
-                <span>Mamin: <strong>${fmtRp(gMamin)}</strong></span>
+                <span>Bruto Narsum: <strong>${fmtRp(gBruto)}</strong></span>
+                <span>Bruto Mamin: <strong>${fmtRp(gMaminBruto)}</strong></span>
+                <span>Total: <strong>${fmtRp(gTotalBruto)}</strong></span>
               </div>
             </div>
             <div class="h-table-wrap">
